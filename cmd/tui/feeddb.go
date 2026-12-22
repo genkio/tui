@@ -595,6 +595,31 @@ func (s *feedDB) savePins(pins []pin) error {
 	return err
 }
 
+func (s *feedDB) loadComments() (commentState, error) {
+	var text string
+	err := s.db.QueryRow(`SELECT value FROM metadata WHERE key = 'comments'`).Scan(&text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return commentState{}, nil
+	}
+	if err != nil {
+		return commentState{}, err
+	}
+	var st commentState
+	if err := json.Unmarshal([]byte(text), &st); err != nil {
+		return commentState{}, fmt.Errorf("stored comment picks: %w", err)
+	}
+	return st, nil
+}
+
+func (s *feedDB) saveComments(st commentState) error {
+	text, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO metadata(key,value) VALUES('comments',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(text))
+	return err
+}
+
 func (s *feedDB) loadBlocker() ([]string, []blockedItem, error) {
 	rows, err := s.db.Query(`SELECT keyword FROM keywords ORDER BY ordinal`)
 	if err != nil {

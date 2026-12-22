@@ -217,6 +217,7 @@ type pageInput struct {
 	tags         map[string][]string
 	tagFilters   []filterChip
 	pins         []pin
+	commentSubs  []string          // the subreddits whose comments are fetched
 	streams      map[string]string // the picked source's subcategories, empty ones included, by key
 	savedView    bool
 	savedCompact bool
@@ -343,6 +344,9 @@ type pageData struct {
 	// pinned, and whether it already is.
 	CanPin bool
 	Pinned bool
+	// Its comments button, drawn for a subreddit alone.
+	CanComments bool
+	Comments    bool
 	// The chips that are on, for the header button that opens the row: the row
 	// lives in a dialog now, so this is what still says what the page is.
 	Picked []filterChip
@@ -693,6 +697,8 @@ func buildPageData(in pageInput) pageData {
 	// The saved and blocked lists have no pinned chip to gather anything under.
 	selPin, canPin := pinOf(in.sel)
 	canPin = canPin && len(in.apps) > 0
+	comSub, canComments := commentSub(in.sel)
+	canComments = canComments && len(in.apps) > 0
 
 	// Only on the feed, and only where the cards on the page are the ones a
 	// briefing would be of: a source pick, or no pick at all, which is the whole
@@ -826,6 +832,8 @@ func buildPageData(in pageInput) pageData {
 		SubsShown:     len(subs) > emptySubs,
 		CanPin:        canPin,
 		Pinned:        canPin && slices.Contains(in.pins, selPin),
+		CanComments:   canComments,
+		Comments:      canComments && slices.Contains(in.commentSubs, comSub),
 		Picked:        picked,
 		Quick:         quickRow(filters),
 		Sel:           in.sel.String(),
@@ -1118,7 +1126,7 @@ func buildCard(it core.Item, starred bool, cl clips) cardData {
 }
 
 func originalPostURL(it core.Item) string {
-	if it.App == "reddit" && it.ID != "" {
+	if it.App == "reddit" && it.ID != "" && !strings.HasPrefix(it.ID, commentPrefix) {
 		return "https://old.reddit.com/comments/" + url.PathEscape(it.ID) + "/"
 	}
 	return it.URL

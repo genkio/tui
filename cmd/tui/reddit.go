@@ -84,9 +84,36 @@ func fetchRedditThread(ctx context.Context, ref gistRef) (discussion, error) {
 }
 
 func readRedditThread(ctx context.Context, endpoint string, ref gistRef) (discussion, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	raw, err := getReddit(ctx, endpoint)
 	if err != nil {
 		return discussion{}, err
+	}
+	return redditThreadOf(ref, raw)
+}
+
+// redditStatus is reddit answering with something other than the thread.
+type redditStatus int
+
+// refusal reports whether it is this session being turned away, rather than
+// something about the one thread.
+func (s redditStatus) refusal() bool {
+	return s == http.StatusUnauthorized || s == http.StatusForbidden || s == http.StatusTooManyRequests
+}
+
+func (s redditStatus) Error() string {
+	switch int(s) {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "reddit rejected the session — re-run `tui reddit --auth`"
+	case http.StatusTooManyRequests:
+		return "reddit is rate-limiting this machine — wait a bit and ask again"
+	}
+	return fmt.Sprintf("reddit said %d %s about that post", int(s), http.StatusText(int(s)))
+}
+
+func getReddit(ctx context.Context, endpoint string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("User-Agent", browserUA)
 	req.Header.Set("Accept", "application/json")
@@ -95,22 +122,13 @@ func readRedditThread(ctx context.Context, endpoint string, ref gistRef) (discus
 	}
 	resp, err := threadHTTP.Do(req)
 	if err != nil {
-		return discussion{}, fmt.Errorf("could not reach reddit: %w", err)
+		return nil, fmt.Errorf("could not reach reddit: %w", err)
 	}
 	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
-		return discussion{}, errors.New("reddit rejected the session — re-run `tui reddit --auth`")
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return discussion{}, errors.New("reddit is rate-limiting this machine — wait a bit and ask again")
-	case resp.StatusCode != http.StatusOK:
-		return discussion{}, fmt.Errorf("reddit said %s about that post", resp.Status)
+	if resp.StatusCode != http.StatusOK {
+		return nil, redditStatus(resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, threadMaxBody))
-	if err != nil {
-		return discussion{}, err
-	}
-	return redditThreadOf(ref, raw)
+	return io.ReadAll(io.LimitReader(resp.Body, threadMaxBody))
 }
 
 // redditThreadOf reads the two listings a comments page answers with: the post
@@ -195,6 +213,7 @@ type redditChild struct {
 // redditRaw is both kinds at once: a post carries the title fields and a
 // comment the body ones, and reddit names them the same way in both listings.
 type redditRaw struct {
+	ID         string        `json:"id"`
 	Title      string        `json:"title"`
 	SelfText   string        `json:"selftext"`
 	URL        string        `json:"url"`

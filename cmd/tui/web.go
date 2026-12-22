@@ -120,11 +120,15 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 	if err != nil {
 		return err
 	}
+	comments, err := loadCommentsDB(db)
+	if err != nil {
+		return err
+	}
 	sift := newSifter(cache, interests, mishaps)
 	flusher := newMarkFlusher(root, cache)
 	ylen := newYTLens()
 	sweep := newSweeper(root, cache, flusher, block, drain, every)
-	sweep.ylen, sweep.saved = ylen, saved
+	sweep.ylen, sweep.saved, sweep.comments = ylen, saved, comments
 	// Every fetch is followed by a sift of what it brought in, so the button is
 	// a way of asking early rather than the only way of asking.
 	sweep.sift = sift.auto
@@ -299,6 +303,14 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 			return
 		}
 		handlePin(w, r, pins)
+	})
+	mux.HandleFunc("/comments", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		handleComments(w, r, comments, sweep)
 	})
 	mux.HandleFunc("/blocked/clear", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -653,7 +665,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 		rendered.put(behind)
 		writePage(w, tmpl, pageInput{
 			items: items, behind: behind, total: total, apps: apps, now: now, sel: sel, tally: &tally,
-			query: q, pins: pinned, streams: streams, saved: saved, block: block, swipe: deck, order: order,
+			query: q, pins: pinned, commentSubs: sweep.comments.subs(), streams: streams, saved: saved, block: block, swipe: deck, order: order,
 			skippedView: true, skipped: len(all), worth: worth, feedUnread: cache.unreadCount(),
 		})
 		return
@@ -775,7 +787,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 
 	writePage(w, tmpl, pageInput{
 		items: items, behind: behind, total: total, apps: apps, failed: failed, now: now,
-		sel: sel, tally: &tally, query: q, pins: pinned, streams: streams, warn: warn, saved: saved, block: block,
+		sel: sel, tally: &tally, query: q, pins: pinned, commentSubs: sweep.comments.subs(), streams: streams, warn: warn, saved: saved, block: block,
 		swipe: deck, order: order, worth: worth, updated: cache.sweptAt(), fetching: sweep.sweeping(), capped: capped,
 		summaryOpen: q.Get("summary") == "1", interests: interests.words(),
 		digestView: digesting, digest: digest, digestRunning: running, digestPrev: digestPrev,

@@ -119,6 +119,8 @@ type sweeper struct {
 	// summarized as they arrive, so the backlog is described by the time it is
 	// opened. Returns at once for the same reason the sift does. Nil in tests.
 	digest func()
+	// The subreddits whose comments are fetched too. Nil in tests.
+	comments *commentStore
 
 	busy atomic.Bool
 	wake chan struct{}
@@ -206,6 +208,9 @@ func (s *sweeper) sweep(ctx context.Context, first bool) {
 			}
 			for _, app := range group {
 				s.sweepApp(ctx, app)
+				if app == "reddit" && s.cache.statusOf(app).Err == "" {
+					s.sweepComments(ctx)
+				}
 			}
 		}(group)
 	}

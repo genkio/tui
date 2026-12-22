@@ -572,7 +572,7 @@ video.ffs{object-fit:cover !important}
 <div class="warn hid" id="offwarn"></div>
 <div class="warn hid" id="offline">⚠ {{if .SavedView}}Offline — this is the saved list as it stood when the server was last in reach, and nothing here can be saved, tagged or played until it is again.{{else}}Offline — the server is not in reach. The saved list is the part that reads without it.{{end}}</div>
 {{if not .Guest}}<div class="filters quick" id="quick">{{range .Quick}}<a class="fchip{{if .Pile}} flink{{end}}{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Title}} title="{{.Title}}"{{end}}><span>{{.Label}}</span><span class="fn">{{.Count}}{{if .Capped}}+{{end}}</span>{{if .Of}}<span class="fof" data-of0="{{.Of}}">/{{.Of}}</span>{{end}}</a>{{end}}</div>
-<dialog class="filtersdlg" id="filtersdlg"><div class="filters{{if .SubsShown}} focus{{end}}" id="filters">{{range .Filters}}{{if not .Pile}}<div class="fgroup{{if .Sources}} fsrc{{end}}">{{range .Chips}}{{if .Summarize}}<span class="fpair">{{end}}<a class="fchip{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Pinned}} data-pinned="1"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{if .Color}}<span class="chip" style="background:{{.Color}}">{{.Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}<span class="fn{{if .State}} {{.State}}{{end}}">{{.Count}}{{if .Capped}}+{{end}}</span></a>{{if .Summarize}}<button class="fsum" id="fsum-{{.Key}}" type="button" data-app="{{.Key}}" data-says="{{.Says}}" data-state="idle" title="summarize {{.Says}}'s unread backlog" aria-label="summarize {{.Says}}'s unread backlog"><svg class="fsumi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.85 4.45L18.3 9.5l-4.45 1.85L12 15.8l-1.85-4.45L5.7 9.5l4.45-1.85z"/><path d="M18.1 15.1l.78 1.87 1.87.78-1.87.78-.78 1.87-.78-1.87-1.87-.78 1.87-.78z"/></svg><span class="fspin" aria-hidden="true"></span></button></span>{{end}}{{end}}</div>{{end}}{{end}}{{if and .Filters .TagFilters}}<span class="filtersep">|</span>{{end}}{{if .TagFilters}}<span class="fgroup tagfilters" id="tagfilters">{{range .TagFilters}}<a class="fchip{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="tag" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"><span>{{.Label}}</span><span class="fn">{{.Count}}</span></a>{{end}}</span>{{end}}<div class="fgroup"><a class="fchip flink" href="{{if .SavedView}}{{.PileHref}}{{else}}/?saved=1{{end}}" data-on="{{if .SavedView}}1{{else}}0{{end}}"><span>saved</span><span class="fn savedn">{{.Saved}}</span></a>{{range .Filters}}{{if .Pile}}{{range .Chips}}<a class="fchip flink{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Title}} title="{{.Title}}"{{end}}><span>{{.Label}}</span><span class="fn">{{.Count}}</span>{{if .Of}}<span class="fof" data-of0="{{.Of}}">/{{.Of}}</span>{{end}}</a>{{end}}{{end}}{{end}}<a class="fchip flink" href="{{if .SkippedView}}{{.PileHref}}{{else}}/?skipped=1{{end}}" data-on="{{if .SkippedView}}1{{else}}0{{end}}" title="what the sift skipped for you — read them here to check it"><span>skipped</span><span class="fn">{{.Skipped}}</span></a><a class="fchip flink" href="{{if .BlockedView}}{{.PileHref}}{{else}}/?blocked=1{{end}}" data-on="{{if .BlockedView}}1{{else}}0{{end}}"><span>blocked</span><span class="fn">{{.Blocked}}</span></a></div>{{if .Subs}}<span class="fgroup subs" id="subs">{{range .Subs}}<a class="fchip{{if .Empty}} none{{end}}" href="{{.Href}}" data-kind="sub" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Pinned}} data-pinned="1"{{end}} title="{{.Title}}"><span class="slabel">{{.Label}}</span><span class="fn">{{.Count}}</span></a>{{end}}</span>{{end}}</div><div class="filterfoot"><button id="pinSel" type="button" data-on="{{if .Pinned}}1{{else}}0{{end}}"{{if not .CanPin}} disabled title="pick a source or one of its subcategories first"{{else if .Pinned}} title="take the selected chip out of pinned"{{else}} title="gather everything from the selected chip under pinned, whatever the sift makes of it"{{end}}>{{if .Pinned}}unpin{{else}}pin{{end}} selected chip</button>{{if .EmptySubs}}<button id="emptySubs" type="button" data-n="{{.EmptySubs}}" title="the ones with nothing unread, to pick or pin">show empty chips ({{.EmptySubs}})</button>{{end}}</div></dialog>
+<dialog class="filtersdlg" id="filtersdlg"><div class="filters{{if .SubsShown}} focus{{end}}" id="filters">{{range .Filters}}{{if not .Pile}}<div class="fgroup{{if .Sources}} fsrc{{end}}">{{range .Chips}}{{if .Summarize}}<span class="fpair">{{end}}<a class="fchip{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Pinned}} data-pinned="1"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{if .Color}}<span class="chip" style="background:{{.Color}}">{{.Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}<span class="fn{{if .State}} {{.State}}{{end}}">{{.Count}}{{if .Capped}}+{{end}}</span></a>{{if .Summarize}}<button class="fsum" id="fsum-{{.Key}}" type="button" data-app="{{.Key}}" data-says="{{.Says}}" data-state="idle" title="summarize {{.Says}}'s unread backlog" aria-label="summarize {{.Says}}'s unread backlog"><svg class="fsumi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.85 4.45L18.3 9.5l-4.45 1.85L12 15.8l-1.85-4.45L5.7 9.5l4.45-1.85z"/><path d="M18.1 15.1l.78 1.87 1.87.78-1.87.78-.78 1.87-.78-1.87-1.87-.78 1.87-.78z"/></svg><span class="fspin" aria-hidden="true"></span></button></span>{{end}}{{end}}</div>{{end}}{{end}}{{if and .Filters .TagFilters}}<span class="filtersep">|</span>{{end}}{{if .TagFilters}}<span class="fgroup tagfilters" id="tagfilters">{{range .TagFilters}}<a class="fchip{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="tag" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"><span>{{.Label}}</span><span class="fn">{{.Count}}</span></a>{{end}}</span>{{end}}<div class="fgroup"><a class="fchip flink" href="{{if .SavedView}}{{.PileHref}}{{else}}/?saved=1{{end}}" data-on="{{if .SavedView}}1{{else}}0{{end}}"><span>saved</span><span class="fn savedn">{{.Saved}}</span></a>{{range .Filters}}{{if .Pile}}{{range .Chips}}<a class="fchip flink{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Title}} title="{{.Title}}"{{end}}><span>{{.Label}}</span><span class="fn">{{.Count}}</span>{{if .Of}}<span class="fof" data-of0="{{.Of}}">/{{.Of}}</span>{{end}}</a>{{end}}{{end}}{{end}}<a class="fchip flink" href="{{if .SkippedView}}{{.PileHref}}{{else}}/?skipped=1{{end}}" data-on="{{if .SkippedView}}1{{else}}0{{end}}" title="what the sift skipped for you — read them here to check it"><span>skipped</span><span class="fn">{{.Skipped}}</span></a><a class="fchip flink" href="{{if .BlockedView}}{{.PileHref}}{{else}}/?blocked=1{{end}}" data-on="{{if .BlockedView}}1{{else}}0{{end}}"><span>blocked</span><span class="fn">{{.Blocked}}</span></a></div>{{if .Subs}}<span class="fgroup subs" id="subs">{{range .Subs}}<a class="fchip{{if .Empty}} none{{end}}" href="{{.Href}}" data-kind="sub" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Pinned}} data-pinned="1"{{end}} title="{{.Title}}"><span class="slabel">{{.Label}}</span><span class="fn">{{.Count}}</span></a>{{end}}</span>{{end}}</div><div class="filterfoot"><button id="pinSel" type="button" data-on="{{if .Pinned}}1{{else}}0{{end}}"{{if not .CanPin}} disabled title="pick a source or one of its subcategories first"{{else if .Pinned}} title="take the selected chip out of pinned"{{else}} title="gather everything from the selected chip under pinned, whatever the sift makes of it"{{end}}>{{if .Pinned}}unpin{{else}}pin{{end}} selected chip</button>{{if .CanComments}}<button id="subComments" type="button" data-on="{{if .Comments}}1{{else}}0{{end}}" title="{{if .Comments}}fetch this subreddit's posts alone; the comments already here stay{{else}}bring in the new comments on this subreddit's posts of the last week, as items of their own{{end}}">{{if .Comments}}stop fetching comments{{else}}fetch comments{{end}}</button>{{end}}{{if .EmptySubs}}<button id="emptySubs" type="button" data-n="{{.EmptySubs}}" title="the ones with nothing unread, to pick or pin">show empty chips ({{.EmptySubs}})</button>{{end}}</div></dialog>
 {{end}}{{if .SummaryApp}}<div class="summary" id="summary" data-app="{{.SummaryApp}}" data-open="{{if .SummaryOpen}}1{{else}}0{{end}}"></div>
 {{end}}{{if .BlockedView}}{{if not .Cards}}<div class="note">{{if .Sel}}Nothing blocked from that chip.{{else}}Nothing blocked yet. Add a <b>keyword</b> and any post whose title carries it is kept out of the feed and filed here instead.{{end}}</div>
 {{end}}{{else if .SavedView}}{{if not .Cards}}<div class="note">{{if or .Sel .TagSelected}}Nothing saved from that chip.{{else}}Nothing saved yet. Tap <b>save</b> on any item to keep it here.{{end}}</div>
@@ -2756,25 +2756,29 @@ if(clearBlockedBtn) clearBlockedBtn.addEventListener('click', function(){
   }
   // A page load like a pick is, since the chip it adds and the count on it are
   // the server's, and the dialog comes back open to show it.
-  var pin = document.getElementById('pinSel');
-  if (pin) pin.addEventListener('click', function(){
-    pin.disabled = true;
-    var fd = new FormData(), q = new URLSearchParams(location.search);
-    ['app', 'x', 'sub'].forEach(function(k){ if (q.has(k)) fd.append(k, q.get(k)); });
-    fd.append('on', pin.dataset.on === '1' ? '0' : '1');
-    if (flushTimer) clearTimeout(flushTimer);
-    flushPending()
-      .then(function(){ return fetch('/pin', {method:'POST', body:fd}); })
-      .then(function(res){ if(!res.ok) return res.text().then(function(m){ throw new Error(m); }); })
-      .then(function(){
-        try { sessionStorage.setItem('tui:filters-open', '1'); } catch(err){}
-        location.reload();
-      })
-      .catch(function(err){
-        pin.disabled = false;
-        toast((err && err.message || '').trim() || 'could not change the pin');
-      });
-  });
+  function footToggle(id, path, failed){
+    var b = document.getElementById(id);
+    if (b) b.addEventListener('click', function(){
+      b.disabled = true;
+      var fd = new FormData(), q = new URLSearchParams(location.search);
+      ['app', 'x', 'sub'].forEach(function(k){ if (q.has(k)) fd.append(k, q.get(k)); });
+      fd.append('on', b.dataset.on === '1' ? '0' : '1');
+      if (flushTimer) clearTimeout(flushTimer);
+      flushPending()
+        .then(function(){ return fetch(path, {method:'POST', body:fd}); })
+        .then(function(res){ if(!res.ok) return res.text().then(function(m){ throw new Error(m); }); })
+        .then(function(){
+          try { sessionStorage.setItem('tui:filters-open', '1'); } catch(err){}
+          location.reload();
+        })
+        .catch(function(err){
+          b.disabled = false;
+          toast((err && err.message || '').trim() || failed);
+        });
+    });
+  }
+  footToggle('pinSel', '/pin', 'could not change the pin');
+  footToggle('subComments', '/comments', 'could not change the comments');
   try {
     if (sessionStorage.getItem('tui:filters-open')){
       sessionStorage.removeItem('tui:filters-open');

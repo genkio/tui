@@ -695,6 +695,21 @@ still out of **all** and the source's own count, so **pinned** can hold more
 than the chips it is made of. **mark all read** there clears the skipped ones
 too. Pins live in `feed.db`, so they are the same on every device.
 
+### Fetching a subreddit's comments
+
+The reddit fetch brings in posts. Pick a subreddit's chip and tap **fetch
+comments** at the foot of the filter dialog to have the comments on its posts
+come in as well, each an item of its own under the same chip, titled 💬 and the
+post's title. Its **link** opens the comment with the ones it answers. The sift
+judges a comment like anything else, so pin the subreddit to see every one.
+
+Reddit turns away every request for a subreddit's comments as a list, so the
+server opens the threads one by one: posts from the last week, hourly for the
+first two days and every six hours after that, at most eight a fetch. A comment
+can therefore take a while to show up, the more so with several busy subreddits
+switched on, and one on an older post, or buried deep in a very large thread, is
+missed. If reddit refuses, the comments are left alone for two hours.
+
 ### One item, one URL
 
 Every card's footer carries a **link** to that item on a page of its own,
