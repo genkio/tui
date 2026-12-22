@@ -214,3 +214,44 @@ func TestPinnedCardsSayWhichChipsTheyCount(t *testing.T) {
 		t.Errorf("%d cards marked set aside, want the skipped one", n)
 	}
 }
+
+func TestEmptySubcategoriesWaitBehindTheToggle(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(t)
+	c.upsert([]core.Item{
+		{App: "reddit", ID: "1", Source: "r/golang", Title: "unread"},
+		{App: "reddit", ID: "2", Source: "r/quiet", Title: "read"},
+		{App: "x", ID: "3", Source: "@followed", Author: "Followed", Title: "read"},
+		{App: "x", ID: "4", Source: repostMark + "@stranger", Title: "read"},
+	}, now)
+	c.markRead("reddit", []string{"2"}, now)
+	c.markRead("x", []string{"3", "4"}, now)
+	if got := c.streams("x"); len(got) != 1 || got["@followed"] != "Followed" {
+		t.Errorf("x streams = %v, want the followed account and no reposted stranger", got)
+	}
+
+	tally := tallyItems(c.unread(now, ""))
+	render := func(query string, pins ...pin) string {
+		q, _ := url.ParseQuery(query)
+		sel := parseSel(q)
+		return renderInput(t, pageInput{
+			items: selectItems(c.unread(now, ""), sel), tally: &tally, streams: c.streams(sel.Key),
+			apps: []string{"reddit", "x"}, now: now, query: q, sel: sel, pins: pins,
+		})
+	}
+	const quiet = `<a class="fchip none" href="/?app=reddit&amp;sub=r%2Fquiet"`
+	page := render("app=reddit")
+	if !strings.Contains(page, quiet) || !strings.Contains(page, `>show empty chips (1)</button>`) {
+		t.Error("the empty subreddit should be there to reveal")
+	}
+	if !strings.Contains(page, `class="filters focus" id="filters"`) {
+		t.Error("a row with an unread subreddit in it takes the dialog over")
+	}
+	// Picked or pinned it is on show whatever the toggle says.
+	if p := render("app=reddit&sub=r/quiet"); strings.Contains(p, `class="fchip none"`) || strings.Contains(p, `id="emptySubs"`) {
+		t.Error("the picked chip must not be hidden")
+	}
+	if p := render("app=reddit", pin{App: "reddit", Sub: "r/quiet"}); strings.Contains(p, `class="fchip none"`) {
+		t.Error("a pinned chip must not be hidden")
+	}
+}

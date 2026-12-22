@@ -686,6 +686,10 @@ selected chip** at the foot of the filter dialog. A **pinned** chip then gathers
 everything unread from every pin, whatever the sift made of it. The same button
 unpins.
 
+A subcategory with nothing unread has no chip until you tap **show empty chips**
+beside that button, which brings back every one the server has ever fetched
+from, to pick or pin. An x account known only from reposts is left out.
+
 The pin changes nothing else: what the sift skipped is still in **skipped** and
 still out of **all** and the source's own count, so **pinned** can hold more
 than the chips it is made of. **mark all read** there clears the skipped ones

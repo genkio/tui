@@ -2411,17 +2411,17 @@ func TestSubcategoryRow(t *testing.T) {
 	q := url.Values{"app": {"reddit"}}
 
 	// Nothing to draw until a source that has them is the chip that is on.
-	if got := subChips(tally, nil, feedSel{}, url.Values{}); got != nil {
+	if got := subChips(tally, nil, nil, feedSel{}, url.Values{}); got != nil {
 		t.Errorf("no pick, no second row: %+v", got)
 	}
-	if got := subChips(tally, nil, feedSel{Kind: "app", Key: "x"}, url.Values{"app": {"x"}}); got != nil {
+	if got := subChips(tally, nil, nil, feedSel{Kind: "app", Key: "x"}, url.Values{"app": {"x"}}); got != nil {
 		t.Errorf("one account is the whole source, so there is nothing to pick: %+v", got)
 	}
-	if got := subChips(tally, nil, feedSel{Kind: "type", Key: "video"}, url.Values{}); got != nil {
+	if got := subChips(tally, nil, nil, feedSel{Kind: "type", Key: "video"}, url.Values{}); got != nil {
 		t.Errorf("a type pick has no source to break down: %+v", got)
 	}
 
-	chips := subChips(tally, nil, feedSel{Kind: "app", Key: "reddit"}, q)
+	chips := subChips(tally, nil, nil, feedSel{Kind: "app", Key: "reddit"}, q)
 	// Busiest first, alphabetical between ties, so the ones worth a tap are the
 	// ones that survive the row being trimmed to a single line.
 	want := []struct {
@@ -2445,7 +2445,7 @@ func TestSubcategoryRow(t *testing.T) {
 	}
 
 	// With one on, it is the way back to the whole source.
-	on := subChips(tally, nil, feedSel{Kind: "app", Key: "reddit", Sub: "r/golang"}, url.Values{"app": {"reddit"}, "sub": {"r/golang"}})
+	on := subChips(tally, nil, nil, feedSel{Kind: "app", Key: "reddit", Sub: "r/golang"}, url.Values{"app": {"reddit"}, "sub": {"r/golang"}})
 	for _, c := range on {
 		if (c.Key == "r/golang") != c.On {
 			t.Errorf("%s: On = %t", c.Key, c.On)
@@ -2462,7 +2462,7 @@ func TestSubcategoryRow(t *testing.T) {
 
 	// One subcategory narrows nothing, so no row.
 	lone := tallyItems([]core.Item{{App: "reddit", ID: "1", Source: "r/golang"}})
-	if got := subChips(lone, nil, feedSel{Kind: "app", Key: "reddit"}, q); got != nil {
+	if got := subChips(lone, nil, nil, feedSel{Kind: "app", Key: "reddit"}, q); got != nil {
 		t.Errorf("a row of one is no choice at all: %+v", got)
 	}
 }
@@ -2528,7 +2528,7 @@ func TestXAccountChips(t *testing.T) {
 		{App: "x", ID: "4", Source: "@nobody"}, // arrived without a name
 	}
 	q := url.Values{"app": {"x"}}
-	chips := subChips(tallyItems(items), nil, feedSel{Kind: "app", Key: "x"}, q)
+	chips := subChips(tallyItems(items), nil, nil, feedSel{Kind: "app", Key: "x"}, q)
 	want := []struct {
 		key, label string
 		count      int
@@ -2556,7 +2556,7 @@ func TestXAccountChips(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "1" || got[1].ID != "2" {
 		t.Errorf("an account's reposts are its own stream: %+v", got)
 	}
-	if foryou := subChips(tallyItems(items), nil, feedSel{Kind: "x", Key: "foryou"}, url.Values{"x": {"foryou"}}); foryou != nil {
+	if foryou := subChips(tallyItems(items), nil, nil, feedSel{Kind: "x", Key: "foryou"}, url.Values{"x": {"foryou"}}); foryou != nil {
 		t.Errorf("For You is not the backlog to break down: %+v", foryou)
 	}
 }

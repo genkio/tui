@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -370,6 +371,27 @@ func (c *feedCache) setVidSecs(app, id string, secs int) bool {
 	e.VidSecs = secs
 	c.rev++
 	return true
+}
+
+// streams is every subcategory of a source the cache has ever filed an item
+// under, read or not, by key with the label its chip wears. An x account known
+// only from reposts is left out: those are strangers, and there are thousands.
+func (c *feedCache) streams(app string) map[string]string {
+	if !subApps[app] {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := map[string]string{}
+	for _, e := range c.entries {
+		if e.App != app || app == "x" && strings.HasPrefix(e.Source, repostMark) {
+			continue
+		}
+		if key := subKey(app, e.Source); key != "" {
+			out[key] = subLabel(app, e.Source, e.Author)
+		}
+	}
+	return out
 }
 
 func (c *feedCache) pick(now time.Time, want func(*feedEntry) bool) []core.Item {

@@ -217,6 +217,7 @@ type pageInput struct {
 	tags         map[string][]string
 	tagFilters   []filterChip
 	pins         []pin
+	streams      map[string]string // the picked source's subcategories, empty ones included, by key
 	savedView    bool
 	savedCompact bool
 	// The block list, on every view: the header counts it from the feed and the
@@ -334,6 +335,10 @@ type pageData struct {
 	// The second row: this source's subcategories, busiest first. Only ever
 	// filled when a source chip that has them is the one on.
 	Subs []filterChip
+	// How many of Subs are empty, and whether any is not: a row with nothing to
+	// show yet must not clear the rest of the dialog out of its way.
+	EmptySubs int
+	SubsShown bool
 	// The filter dialog's pin button: whether the pick is one that can be
 	// pinned, and whether it already is.
 	CanPin bool
@@ -394,6 +399,9 @@ type filterChip struct {
 	Of int
 	// A source or subcategory the reader pinned.
 	Pinned bool
+	// A subcategory with nothing unread, drawn only when the dialog's toggle
+	// asks for those.
+	Empty bool
 }
 
 // quickChips are the ones kept over the first card, in the order they sit
@@ -675,7 +683,13 @@ func buildPageData(in pageInput) pageData {
 	if len(in.apps) > 0 {
 		pinnedSubs = in.pins
 	}
-	subs := subChips(tally, pinnedSubs, in.sel, in.query)
+	subs := subChips(tally, in.streams, pinnedSubs, in.sel, in.query)
+	emptySubs := 0
+	for _, c := range subs {
+		if c.Empty {
+			emptySubs++
+		}
+	}
 	// The saved and blocked lists have no pinned chip to gather anything under.
 	selPin, canPin := pinOf(in.sel)
 	canPin = canPin && len(in.apps) > 0
@@ -808,6 +822,8 @@ func buildPageData(in pageInput) pageData {
 		Filters:       filters,
 		PileHref:      pileHref,
 		Subs:          subs,
+		EmptySubs:     emptySubs,
+		SubsShown:     len(subs) > emptySubs,
 		CanPin:        canPin,
 		Pinned:        canPin && slices.Contains(in.pins, selPin),
 		Picked:        picked,
@@ -1464,21 +1480,28 @@ func subLabel(app, source, author string) string {
 // is narrows nothing.
 //
 // A pinned subcategory keeps its chip with nothing in the feed: that chip is the
-// way to unpin it, and all it brought may be in the skipped pile.
-func subChips(t feedTally, pins []pin, sel feedSel, q url.Values) []filterChip {
+// way to unpin it, and all it brought may be in the skipped pile. The rest of
+// known with nothing in the feed are marked empty, for the dialog to keep back
+// until asked.
+func subChips(t feedTally, known map[string]string, pins []pin, sel feedSel, q url.Values) []filterChip {
 	if sel.Kind != "app" || !subApps[sel.Key] {
 		return nil
 	}
 	subs := maps.Clone(t.subs[sel.Key])
+	if subs == nil {
+		subs = map[string]subCount{}
+	}
+	for key, label := range known {
+		if _, ok := subs[key]; !ok {
+			subs[key] = subCount{label: label}
+		}
+	}
 	kept := false
 	for _, p := range pins {
 		if p.App != sel.Key || p.Sub == "" {
 			continue
 		}
 		kept = true
-		if subs == nil {
-			subs = map[string]subCount{}
-		}
 		if _, ok := subs[p.Sub]; !ok {
 			subs[p.Sub] = subCount{}
 		}
@@ -1503,6 +1526,7 @@ func subChips(t feedTally, pins []pin, sel feedSel, q url.Values) []filterChip {
 		if c.On {
 			next.Sub = "" // tapping the one that is on hands the whole source back
 		}
+		c.Empty = c.Count == 0 && !c.On && !c.Pinned
 		c.Href = chipHref(q, next)
 	}
 	return out

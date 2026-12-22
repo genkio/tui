@@ -620,6 +620,10 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 	}
 
 	apps := authedFeedApps(root)
+	var streams map[string]string
+	if sel.Kind == "app" {
+		streams = cache.streams(sel.Key)
+	}
 
 	// The skipped view: what the sift set aside, read the way the feed is read.
 	// Not a list to look back over like the saved and blocked ones — it is the
@@ -649,7 +653,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 		rendered.put(behind)
 		writePage(w, tmpl, pageInput{
 			items: items, behind: behind, total: total, apps: apps, now: now, sel: sel, tally: &tally,
-			query: q, pins: pinned, saved: saved, block: block, swipe: deck, order: order,
+			query: q, pins: pinned, streams: streams, saved: saved, block: block, swipe: deck, order: order,
 			skippedView: true, skipped: len(all), worth: worth, feedUnread: cache.unreadCount(),
 		})
 		return
@@ -771,7 +775,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 
 	writePage(w, tmpl, pageInput{
 		items: items, behind: behind, total: total, apps: apps, failed: failed, now: now,
-		sel: sel, tally: &tally, query: q, pins: pinned, warn: warn, saved: saved, block: block,
+		sel: sel, tally: &tally, query: q, pins: pinned, streams: streams, warn: warn, saved: saved, block: block,
 		swipe: deck, order: order, worth: worth, updated: cache.sweptAt(), fetching: sweep.sweeping(), capped: capped,
 		summaryOpen: q.Get("summary") == "1", interests: interests.words(),
 		digestView: digesting, digest: digest, digestRunning: running, digestPrev: digestPrev,
