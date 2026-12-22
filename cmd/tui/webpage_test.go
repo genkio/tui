@@ -2024,7 +2024,7 @@ func TestMarkAllClearsTheServerSelection(t *testing.T) {
 	if !strings.Contains(page, `fetch('/mark-all', {method:'POST', body:fd})`) {
 		t.Error("mark-all should ask the server to clear the full selection")
 	}
-	if !strings.Contains(page, `['app', 'type', 'x', 'sub', 'skipped'].forEach`) {
+	if !strings.Contains(page, `['app', 'type', 'x', 'sub', 'skipped', 'pinned', 'gist', 'mine', 'rank'].forEach`) {
 		t.Error("mark-all should carry the active filter to the server")
 	}
 	if strings.Contains(page, `var groups = {};`) || strings.Contains(page, `groups[app]`) {
@@ -2262,7 +2262,7 @@ func TestMarkAllHandlerClearsFullFilteredBacklog(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 
-	handleMarkAll(rec, req, cache, flusher, newSummarizer(cache))
+	handleMarkAll(rec, req, cache, flusher, newSummarizer(cache), nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"marked":2`) {
 		t.Fatalf("got %d %s, want both filtered items marked", rec.Code, rec.Body.String())
 	}
@@ -2297,7 +2297,7 @@ func TestMarkAllHandlerReadsBrowserFormData(t *testing.T) {
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	rec := httptest.NewRecorder()
 
-	handleMarkAll(rec, req, cache, flusher, newSummarizer(cache))
+	handleMarkAll(rec, req, cache, flusher, newSummarizer(cache), nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"marked":1`) {
 		t.Fatalf("got %d %s, want only bilibili marked", rec.Code, rec.Body.String())
 	}
@@ -2411,17 +2411,17 @@ func TestSubcategoryRow(t *testing.T) {
 	q := url.Values{"app": {"reddit"}}
 
 	// Nothing to draw until a source that has them is the chip that is on.
-	if got := subChips(tally, feedSel{}, url.Values{}); got != nil {
+	if got := subChips(tally, nil, feedSel{}, url.Values{}); got != nil {
 		t.Errorf("no pick, no second row: %+v", got)
 	}
-	if got := subChips(tally, feedSel{Kind: "app", Key: "x"}, url.Values{"app": {"x"}}); got != nil {
+	if got := subChips(tally, nil, feedSel{Kind: "app", Key: "x"}, url.Values{"app": {"x"}}); got != nil {
 		t.Errorf("one account is the whole source, so there is nothing to pick: %+v", got)
 	}
-	if got := subChips(tally, feedSel{Kind: "type", Key: "video"}, url.Values{}); got != nil {
+	if got := subChips(tally, nil, feedSel{Kind: "type", Key: "video"}, url.Values{}); got != nil {
 		t.Errorf("a type pick has no source to break down: %+v", got)
 	}
 
-	chips := subChips(tally, feedSel{Kind: "app", Key: "reddit"}, q)
+	chips := subChips(tally, nil, feedSel{Kind: "app", Key: "reddit"}, q)
 	// Busiest first, alphabetical between ties, so the ones worth a tap are the
 	// ones that survive the row being trimmed to a single line.
 	want := []struct {
@@ -2445,7 +2445,7 @@ func TestSubcategoryRow(t *testing.T) {
 	}
 
 	// With one on, it is the way back to the whole source.
-	on := subChips(tally, feedSel{Kind: "app", Key: "reddit", Sub: "r/golang"}, url.Values{"app": {"reddit"}, "sub": {"r/golang"}})
+	on := subChips(tally, nil, feedSel{Kind: "app", Key: "reddit", Sub: "r/golang"}, url.Values{"app": {"reddit"}, "sub": {"r/golang"}})
 	for _, c := range on {
 		if (c.Key == "r/golang") != c.On {
 			t.Errorf("%s: On = %t", c.Key, c.On)
@@ -2462,7 +2462,7 @@ func TestSubcategoryRow(t *testing.T) {
 
 	// One subcategory narrows nothing, so no row.
 	lone := tallyItems([]core.Item{{App: "reddit", ID: "1", Source: "r/golang"}})
-	if got := subChips(lone, feedSel{Kind: "app", Key: "reddit"}, q); got != nil {
+	if got := subChips(lone, nil, feedSel{Kind: "app", Key: "reddit"}, q); got != nil {
 		t.Errorf("a row of one is no choice at all: %+v", got)
 	}
 }
@@ -2528,7 +2528,7 @@ func TestXAccountChips(t *testing.T) {
 		{App: "x", ID: "4", Source: "@nobody"}, // arrived without a name
 	}
 	q := url.Values{"app": {"x"}}
-	chips := subChips(tallyItems(items), feedSel{Kind: "app", Key: "x"}, q)
+	chips := subChips(tallyItems(items), nil, feedSel{Kind: "app", Key: "x"}, q)
 	want := []struct {
 		key, label string
 		count      int
@@ -2556,7 +2556,7 @@ func TestXAccountChips(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "1" || got[1].ID != "2" {
 		t.Errorf("an account's reposts are its own stream: %+v", got)
 	}
-	if foryou := subChips(tallyItems(items), feedSel{Kind: "x", Key: "foryou"}, url.Values{"x": {"foryou"}}); foryou != nil {
+	if foryou := subChips(tallyItems(items), nil, feedSel{Kind: "x", Key: "foryou"}, url.Values{"x": {"foryou"}}); foryou != nil {
 		t.Errorf("For You is not the backlog to break down: %+v", foryou)
 	}
 }
@@ -2691,7 +2691,7 @@ func TestMarkAllUnderABriefingClearsOnlyWhatItRead(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mark-all", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	handleMarkAll(rec, req, cache, flusher, sum)
+	handleMarkAll(rec, req, cache, flusher, sum, nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"marked":2`) {
 		t.Fatalf("got %d %s, want the two it read marked", rec.Code, rec.Body.String())
 	}
@@ -2705,7 +2705,7 @@ func TestMarkAllUnderABriefingClearsOnlyWhatItRead(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/mark-all", strings.NewReader("brief=folo"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
-	handleMarkAll(rec, req, cache, flusher, sum)
+	handleMarkAll(rec, req, cache, flusher, sum, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("got %d %s, want 404", rec.Code, rec.Body.String())
 	}
@@ -2751,7 +2751,7 @@ func TestMarkAllUnderABriefingOutlivesALaterRun(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mark-all", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	handleMarkAll(rec, req, cache, flusher, sum)
+	handleMarkAll(rec, req, cache, flusher, sum, nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"marked":2`) {
 		t.Fatalf("got %d %s, want the briefing's two items marked", rec.Code, rec.Body.String())
 	}
@@ -2763,7 +2763,7 @@ func TestMarkAllUnderABriefingOutlivesALaterRun(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPost, "/mark-all", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
-	handleMarkAll(rec, req, cache, flusher, sum)
+	handleMarkAll(rec, req, cache, flusher, sum, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("got %d %s, want a run the server never wrote refused", rec.Code, rec.Body.String())
 	}
@@ -2895,7 +2895,7 @@ func TestSiftChipsCountDownWhileReading(t *testing.T) {
 	if !strings.Contains(p, `data-rank="click" data-gistready="1" data-mine="mine"`) {
 		t.Fatalf("a card should wear the chips it is counted by: %s", p)
 	}
-	if !strings.Contains(p, `var gone = {app:{}, type:{}, sub:{}, rank:{}, mine:{}, gist:{}, all:0};`) ||
+	if !strings.Contains(p, `var gone = {app:{}, type:{}, sub:{}, rank:{}, mine:{}, gist:{}, pinned:{}, all:0};`) ||
 		!strings.Contains(p, `['rank','mine'].forEach(function(k){`) {
 		t.Error("the recount should have a bucket per chip axis")
 	}

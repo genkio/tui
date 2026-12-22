@@ -267,7 +267,7 @@ func TestDigestChipAndView(t *testing.T) {
 	tally.apps["reddit"] = 4
 	tally.digests = 2
 	var chip *filterChip
-	for _, g := range chipRow(tally, []string{"reddit"}, nil, feedSel{}, nil) {
+	for _, g := range chipRow(tally, []string{"reddit"}, nil, nil, feedSel{}, nil) {
 		for i := range g.Chips {
 			if g.Chips[i].Kind == "digest" {
 				chip = &g.Chips[i]

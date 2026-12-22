@@ -116,6 +116,10 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 	if err != nil {
 		return err
 	}
+	pins, err := loadPinsDB(db)
+	if err != nil {
+		return err
+	}
 	sift := newSifter(cache, interests, mishaps)
 	flusher := newMarkFlusher(root, cache)
 	ylen := newYTLens()
@@ -167,7 +171,7 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 			http.NotFound(w, r)
 			return
 		}
-		handleAll(w, r, root, loader, cache, sweep, saved, tags, block, rendered, sum, interests)
+		handleAll(w, r, root, loader, cache, sweep, saved, tags, block, rendered, sum, interests, pins)
 	})
 	// POST puts the unjudged backlog through TypeSafe and GET reports on the
 	// run. A POST because it spends an API key's tokens, so nothing should be
@@ -216,7 +220,7 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		handleMarkAll(w, r, cache, flusher, sum)
+		handleMarkAll(w, r, cache, flusher, sum, pins)
 	})
 	// How the page knows when a fetch it asked for has finished: a sweep can
 	// take minutes, so the alternative is guessing at a delay and reloading into
@@ -287,6 +291,14 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 			return
 		}
 		handleInterests(w, r, interests, cache)
+	})
+	mux.HandleFunc("/pin", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		handlePin(w, r, pins)
 	})
 	mux.HandleFunc("/blocked/clear", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -518,9 +530,9 @@ func deckBehind(cache *feedCache, now time.Time, deck bool, sel feedSel, want fu
 	// Narrowed after the fact rather than inside the pick: the cap is on what the
 	// page carries, so a chip's history has to be counted in that chip's items.
 	items := cache.lastRead(now, want)
-	// The gist pile is picked by want, not by anything on the item: what put it
-	// there is a request you made, which selectItems has no way to see.
-	if sel.Kind != "gist" {
+	// The gist and pinned piles are picked by want, not by anything on the item:
+	// what put it there is a request you made, which selectItems has no way to see.
+	if sel.Kind != "gist" && sel.Kind != "pinned" {
 		items = selectItems(items, sel)
 	}
 	if len(items) > deckHistory {
@@ -540,7 +552,7 @@ func deckBehind(cache *feedCache, now time.Time, deck bool, sel feedSel, want fu
 // a matter of hiding cards. Nothing here fetches: x's For You used to be served
 // live from inside this request and is now a swept source like the rest
 // (xForYouApp), which is what makes it summarizable and clearable.
-func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *pageLoader, cache *feedCache, sweep *sweeper, saved *savedStore, tags *tagStore, block *blocker, rendered *renderedItems, sum *summarizer, interests *interestStore) {
+func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *pageLoader, cache *feedCache, sweep *sweeper, saved *savedStore, tags *tagStore, block *blocker, rendered *renderedItems, sum *summarizer, interests *interestStore, pins *pinStore) {
 	// In --dev a template typo should show up immediately, so load (and in dev,
 	// re-parse) the template first.
 	tmpl, err := loader.load()
@@ -556,6 +568,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 	// once, and they don't want the same shape.
 	deck := deckWanted(q)
 	sel := parseSel(q)
+	pinned := pins.list()
 
 	// The saved view reads straight from the store: no fetch, so it loads
 	// instantly and still works when a service (or the network) is down.
@@ -581,7 +594,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 		}
 		writePage(w, tmpl, pageInput{
 			items: items, total: len(items), now: now, saved: saved, savedView: true,
-			savedCompact: compact, block: block, skipped: cache.skippedCount(), feedUnread: cache.unreadCount(), swipe: deck, sel: sel, tally: &tally, query: q,
+			savedCompact: compact, block: block, skipped: cache.skippedCount(), feedUnread: cache.unreadCount(), swipe: deck, sel: sel, tally: &tally, query: q, pins: pinned,
 			tags: itemTags, tagFilters: savedTagFilters(all, itemTags, tag, q),
 		})
 		return
@@ -601,7 +614,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 		writePage(w, tmpl, pageInput{
 			items: items, total: len(items), now: now, saved: saved, block: block, blockedView: true,
 			skipped: cache.skippedCount(), feedUnread: cache.unreadCount(),
-			sel: sel, tally: &tally, query: q,
+			sel: sel, tally: &tally, query: q, pins: pinned,
 		})
 		return
 	}
@@ -616,6 +629,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 	if q.Get("skipped") == "1" {
 		all, worth := cache.skipped(now)
 		tally := tallyItems(all)
+		tally.pinned = len(cache.pinned(now, pinned))
 		items := selectItems(all, sel)
 		// Best first here is the borderline ones first, which are exactly the
 		// judgments most likely to have been wrong.
@@ -635,7 +649,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 		rendered.put(behind)
 		writePage(w, tmpl, pageInput{
 			items: items, behind: behind, total: total, apps: apps, now: now, sel: sel, tally: &tally,
-			query: q, saved: saved, block: block, swipe: deck, order: order,
+			query: q, pins: pinned, saved: saved, block: block, swipe: deck, order: order,
 			skippedView: true, skipped: len(all), worth: worth, feedUnread: cache.unreadCount(),
 		})
 		return
@@ -663,6 +677,8 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 	// off the store rather than out of the backlog, since a digest is prose
 	// about items rather than an item.
 	tally.digests = sum.digests.waitingCount()
+	pinnedItems := cache.pinned(now, pinned)
+	tally.pinned = len(pinnedItems)
 
 	items := selectItems(backlog, sel)
 	// What the deck's back arrow can reach: the last items read out of whichever
@@ -671,6 +687,10 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 	if sel.Kind == "gist" {
 		items = gisting
 		behindWant = func(e *feedEntry) bool { return e.gisting() }
+	}
+	if sel.Kind == "pinned" {
+		items = pinnedItems
+		behindWant = func(e *feedEntry) bool { return !e.gisting() && pinnedBy(pinned, e.App, e.Source) }
 	}
 	// The summary chip is prose rather than cards: one digest on screen, the
 	// oldest one nobody has cleared (or with ?at, one prev went back to), with
@@ -751,7 +771,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 
 	writePage(w, tmpl, pageInput{
 		items: items, behind: behind, total: total, apps: apps, failed: failed, now: now,
-		sel: sel, tally: &tally, query: q, warn: warn, saved: saved, block: block,
+		sel: sel, tally: &tally, query: q, pins: pinned, warn: warn, saved: saved, block: block,
 		swipe: deck, order: order, worth: worth, updated: cache.sweptAt(), fetching: sweep.sweeping(), capped: capped,
 		summaryOpen: q.Get("summary") == "1", interests: interests.words(),
 		digestView: digesting, digest: digest, digestRunning: running, digestPrev: digestPrev,
@@ -1135,7 +1155,7 @@ func handleUngist(w http.ResponseWriter, r *http.Request, cache *feedCache, flus
 	fmt.Fprintf(w, `{"ok":true,"changed":%t}`, was)
 }
 
-func handleMarkAll(w http.ResponseWriter, r *http.Request, cache *feedCache, flusher *markFlusher, sum *summarizer) {
+func handleMarkAll(w http.ResponseWriter, r *http.Request, cache *feedCache, flusher *markFlusher, sum *summarizer, pins *pinStore) {
 	if err := r.ParseMultipartForm(1 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
@@ -1166,6 +1186,9 @@ func handleMarkAll(w http.ResponseWriter, r *http.Request, cache *feedCache, flu
 		// Likewise the gist pile: it is out of the feed, so clearing it here must
 		// not reach the feed and clearing the feed must not reach it.
 		items = cache.gisting(time.Now())
+	} else if sel.Kind == "pinned" {
+		// This pick reaches into what the sift set aside, which unread leaves out.
+		items = cache.pinned(time.Now(), pins.list())
 	} else {
 		items = selectItems(cache.unread(time.Now(), ""), sel)
 	}

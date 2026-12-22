@@ -393,7 +393,7 @@ func itemOf(e *feedEntry, now time.Time) core.Item {
 	// The rung rides on the item, the way the age does: it is what the chips
 	// group by and what narrows a page to one of them, and both of those are
 	// done over items long after the entry they came from is out of reach.
-	it.Rank, it.Matched = e.Rank, e.matched()
+	it.Rank, it.Matched, it.Skipped = e.Rank, e.matched(), e.skipped()
 	if it.Matched {
 		it.MatchedFor = e.InterestFor
 	}

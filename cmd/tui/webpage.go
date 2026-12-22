@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"regexp"
@@ -110,6 +111,8 @@ type feedTally struct {
 	// Every item ever set aside for its discussion, read or not: the gist chip
 	// stays while any is left to go back to.
 	gistsKept int
+	// Everything unread the pinned chips catch, skipped items included.
+	pinned int
 	// app -> subcategory -> count, for the services that have one (see subApps).
 	// Nested rather than flat because two services can name a stream the same
 	// thing, and a subcategory only ever narrows its own source.
@@ -213,6 +216,7 @@ type pageInput struct {
 	saved        *savedStore
 	tags         map[string][]string
 	tagFilters   []filterChip
+	pins         []pin
 	savedView    bool
 	savedCompact bool
 	// The block list, on every view: the header counts it from the feed and the
@@ -330,6 +334,10 @@ type pageData struct {
 	// The second row: this source's subcategories, busiest first. Only ever
 	// filled when a source chip that has them is the one on.
 	Subs []filterChip
+	// The filter dialog's pin button: whether the pick is one that can be
+	// pinned, and whether it already is.
+	CanPin bool
+	Pinned bool
 	// The chips that are on, for the header button that opens the row: the row
 	// lives in a dialog now, so this is what still says what the page is.
 	Picked []filterChip
@@ -384,12 +392,14 @@ type filterChip struct {
 	// The whole pile, read or not, drawn after the count as "0/12": the gist
 	// chip's count is what is waiting, and this is what is there to go back to.
 	Of int
+	// A source or subcategory the reader pinned.
+	Pinned bool
 }
 
 // quickChips are the ones kept over the first card, in the order they sit
 // there. Saved sits in the header instead, beside the filter button.
 var quickChips = []struct{ kind, key string }{
-	{allApp, allApp}, {"mine", "mine"}, {"digest", "digest"}, {"gist", "gist"},
+	{allApp, allApp}, {"pinned", "pinned"}, {"mine", "mine"}, {"digest", "digest"}, {"gist", "gist"},
 	{"type", "video"}, {"type", "short"}, {"type", "audio"},
 }
 
@@ -500,6 +510,10 @@ type cardData struct {
 	Gisted     bool
 	Matched    bool
 	MatchedFor string
+	// From a pinned source, and set aside by the sift: which chips reading this
+	// card comes off.
+	Pinned  bool
+	Skipped bool
 
 	ShowActions bool
 }
@@ -594,6 +608,7 @@ func buildPageData(in pageInput) pageData {
 			card.Worth = fmt.Sprintf("%.2f", itemWorth(it, in.worth))
 		}
 		card.Rank, card.Gisted, card.Matched = it.Rank, it.Gisted, it.Matched
+		card.Pinned, card.Skipped = pinnedBy(in.pins, it.App, it.Source), it.Skipped
 		if l, ok := siftLevelOf(it.Rank); ok {
 			card.RankKey = l.Key
 		}
@@ -628,7 +643,7 @@ func buildPageData(in pageInput) pageData {
 	if in.tally != nil {
 		tally = *in.tally
 	}
-	filters := chipRow(tally, in.apps, bad, in.sel, in.query)
+	filters := chipRow(tally, in.apps, in.pins, bad, in.sel, in.query)
 	pileView := in.savedView || in.skippedView || in.blockedView
 	// The whole feed's chip carries the "+" the header used to: with a service's
 	// backlog deeper than the sweep reached, even that number is short.
@@ -637,6 +652,9 @@ func buildPageData(in pageInput) pageData {
 	for i := range filters {
 		for j := range filters[i].Chips {
 			c := &filters[i].Chips[j]
+			if pileView && c.Kind == "pinned" {
+				c.Href, c.On = "/?pinned=1", false
+			}
 			if c.Kind != allApp {
 				continue
 			}
@@ -653,7 +671,14 @@ func buildPageData(in pageInput) pageData {
 	if pileView && in.sel.on() {
 		pileHref = chipHref(in.query, feedSel{})
 	}
-	subs := subChips(tally, in.sel, in.query)
+	var pinnedSubs []pin
+	if len(in.apps) > 0 {
+		pinnedSubs = in.pins
+	}
+	subs := subChips(tally, pinnedSubs, in.sel, in.query)
+	// The saved and blocked lists have no pinned chip to gather anything under.
+	selPin, canPin := pinOf(in.sel)
+	canPin = canPin && len(in.apps) > 0
 
 	// Only on the feed, and only where the cards on the page are the ones a
 	// briefing would be of: a source pick, or no pick at all, which is the whole
@@ -783,6 +808,8 @@ func buildPageData(in pageInput) pageData {
 		Filters:       filters,
 		PileHref:      pileHref,
 		Subs:          subs,
+		CanPin:        canPin,
+		Pinned:        canPin && slices.Contains(in.pins, selPin),
 		Picked:        picked,
 		Quick:         quickRow(filters),
 		Sel:           in.sel.String(),
@@ -1239,7 +1266,7 @@ const xGIFPrefix = "https://video.twimg.com/tweet_video/"
 // seeing. Without them (the saved list, read off disk, no service to be up or
 // down) a group that would light up the whole list narrows nothing and is left
 // out, and with both left out there is no row to draw.
-func chipRow(t feedTally, apps []string, bad map[string]bool, sel feedSel, q url.Values) []filterGroup {
+func chipRow(t feedTally, apps []string, pins []pin, bad map[string]bool, sel feedSel, q url.Values) []filterGroup {
 	var out []filterGroup
 	var appChips []filterChip
 	feed := len(apps) > 0 // the live feed, as against the saved and blocked lists
@@ -1271,7 +1298,27 @@ func chipRow(t feedTally, apps []string, bad map[string]bool, sel feedSel, q url
 				})
 			}
 		}
+		// A pin on a source that is gone keeps a chip, which is the way to unpin it.
+		for _, p := range pins {
+			if _, cached := t.apps[p.App]; !live[p.App] && !cached {
+				live[p.App] = true
+				appChips = append(appChips, filterChip{
+					Kind: "app", Key: p.App, Label: appLabel(p.App), Color: appColor(p.App), Says: appSaying(p.App),
+				})
+			}
+		}
+		for i := range appChips {
+			appChips[i].Pinned = slices.Contains(pins, pin{App: appChips[i].Key})
+		}
 		sortChips(appChips)
+		// Among the sources because that is what it is made of, and because they
+		// are the group that stays up beside a source's subcategories.
+		if len(pins) > 0 {
+			appChips = append([]filterChip{{
+				Kind: "pinned", Key: "pinned", Label: "pinned", Count: t.pinned,
+				Title: "everything unread from what you pinned, whatever the sift made of it",
+			}}, appChips...)
+		}
 		// The whole feed, first in the row: it is the way back from a pick, and its
 		// sparkle briefs every source at once — the one briefing that can say what
 		// the day was about rather than what one service's day was about.
@@ -1415,12 +1462,28 @@ func subLabel(app, source, author string) string {
 // Nothing to draw unless a source that has them is the chip that is on, and
 // nothing to draw for a single subcategory either: picking the only one there
 // is narrows nothing.
-func subChips(t feedTally, sel feedSel, q url.Values) []filterChip {
+//
+// A pinned subcategory keeps its chip with nothing in the feed: that chip is the
+// way to unpin it, and all it brought may be in the skipped pile.
+func subChips(t feedTally, pins []pin, sel feedSel, q url.Values) []filterChip {
 	if sel.Kind != "app" || !subApps[sel.Key] {
 		return nil
 	}
-	subs := t.subs[sel.Key]
-	if len(subs) < 2 {
+	subs := maps.Clone(t.subs[sel.Key])
+	kept := false
+	for _, p := range pins {
+		if p.App != sel.Key || p.Sub == "" {
+			continue
+		}
+		kept = true
+		if subs == nil {
+			subs = map[string]subCount{}
+		}
+		if _, ok := subs[p.Sub]; !ok {
+			subs[p.Sub] = subCount{}
+		}
+	}
+	if len(subs) < 2 && !kept {
 		return nil
 	}
 	out := make([]filterChip, 0, len(subs))
@@ -1429,7 +1492,8 @@ func subChips(t feedTally, sel feedSel, q url.Values) []filterChip {
 		if label == "" {
 			label = key
 		}
-		out = append(out, filterChip{Kind: "sub", Key: key, Label: label, Count: s.n, Title: key})
+		out = append(out, filterChip{Kind: "sub", Key: key, Label: label, Count: s.n, Title: key,
+			Pinned: slices.Contains(pins, pin{App: sel.Key, Sub: key})})
 	}
 	sortChips(out)
 	for i := range out {
@@ -1454,7 +1518,7 @@ func chipHref(q url.Values, sel feedSel) string {
 		// The filter params this replaces, one no page carries, the briefing flag
 		// and the cleared digest prev went back to: a pick is a page of cards,
 		// whatever the page it was tapped from happened to be showing.
-		case "app", "type", "rank", "gist", "digest", "mine", "x", "sub", "json", "summary", "at":
+		case "app", "type", "rank", "gist", "digest", "mine", "pinned", "x", "sub", "json", "summary", "at":
 		default:
 			out[k] = v
 		}
@@ -1468,6 +1532,8 @@ func chipHref(q url.Values, sel feedSel) string {
 		out.Set("digest", "1")
 	case "mine":
 		out.Set("mine", "1")
+	case "pinned":
+		out.Set("pinned", "1")
 	}
 	if sel.Kind == "app" && sel.Sub != "" {
 		out.Set("sub", sel.Sub)
@@ -1632,6 +1698,9 @@ func parseSel(q url.Values) feedSel {
 	}
 	if q.Get("mine") == "1" {
 		return feedSel{Kind: "mine", Key: "mine"}
+	}
+	if q.Get("pinned") == "1" {
+		return feedSel{Kind: "pinned", Key: "pinned"}
 	}
 	if r := q.Get("rank"); r != "" {
 		for _, l := range siftLevels {

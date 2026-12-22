@@ -678,6 +678,19 @@ colour. The counts live on the chips under it, where there is room for them and
 where they already count down as you read; a phone has room for four words and
 not for four words and four numbers.
 
+### Pinning a chip
+
+A source you never want to miss anything from can be **pinned**. Pick its chip,
+or one of its subcategories (a subreddit, a feed, an x account), and tap **pin
+selected chip** at the foot of the filter dialog. A **pinned** chip then gathers
+everything unread from every pin, whatever the sift made of it. The same button
+unpins.
+
+The pin changes nothing else: what the sift skipped is still in **skipped** and
+still out of **all** and the source's own count, so **pinned** can hold more
+than the chips it is made of. **mark all read** there clears the skipped ones
+too. Pins live in `feed.db`, so they are the same on every device.
+
 ### One item, one URL
 
 Every card's footer carries a **link** to that item on a page of its own,

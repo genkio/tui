@@ -447,7 +447,7 @@ func TestMarkAllInTheSkippedViewClearsThePile(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/mark-all", strings.NewReader("skipped=1"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	handleMarkAll(rec, req, c, newMarkFlusher(t.TempDir(), c), newSummarizer(c))
+	handleMarkAll(rec, req, c, newMarkFlusher(t.TempDir(), c), newSummarizer(c), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mark-all = %d: %s", rec.Code, rec.Body)
 	}

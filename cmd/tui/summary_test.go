@@ -635,7 +635,7 @@ func TestSummaryKeepsMarkAllScopedToTheSource(t *testing.T) {
 	// The request itself is unchanged: it carries the app filter already in the
 	// URL, which is the only reason this is one source's backlog and not all of
 	// them. A briefing only ever exists under a source pick.
-	if !strings.Contains(page, `['app', 'type', 'x', 'sub', 'skipped'].forEach`) {
+	if !strings.Contains(page, `['app', 'type', 'x', 'sub', 'skipped', 'pinned', 'gist', 'mine', 'rank'].forEach`) {
 		t.Error("mark-all should still clear the picked source's backlog only")
 	}
 }

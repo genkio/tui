@@ -39,6 +39,9 @@ type Item struct {
 	// item waiting. Filled in when the cache hands the item out, like Rank: the
 	// app it came from has no idea a discussion was ever read.
 	Gisted bool
+	// Whether a sift set the item aside. Filled in with Rank: only the pinned
+	// chip shows such an item among ones that were kept.
+	Skipped bool
 	// Which rung of the feed service's read-me ladder a sift put this on: 1 up,
 	// with 0 meaning nothing has judged it. Filled in by the feed cache when it
 	// hands an item out, never by the app the item came from, and never stored

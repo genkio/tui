@@ -577,6 +577,24 @@ func (s *feedDB) saveInterests(text string) error {
 	return err
 }
 
+func (s *feedDB) loadPins() ([]pin, error) {
+	var text string
+	err := s.db.QueryRow(`SELECT value FROM metadata WHERE key = 'pins'`).Scan(&text)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	return decodePins(text)
+}
+
+func (s *feedDB) savePins(pins []pin) error {
+	text, err := json.Marshal(pins)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO metadata(key,value) VALUES('pins',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(text))
+	return err
+}
+
 func (s *feedDB) loadBlocker() ([]string, []blockedItem, error) {
 	rows, err := s.db.Query(`SELECT keyword FROM keywords ORDER BY ordinal`)
 	if err != nil {
