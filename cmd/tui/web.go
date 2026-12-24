@@ -335,6 +335,10 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 	for path := range iconSizes {
 		mux.HandleFunc(path, handleIcon)
 	}
+	signins := newSignins(ctx, root, webGate, sweep.kick)
+	defer signins.close()
+	mux.Handle("/signin", signins)
+	mux.Handle("/signin/", signins)
 	mux.HandleFunc("/dl", handleDownload)
 	if keeps = newKeeperFromEnv(); keeps != nil {
 		mux.HandleFunc("/keep", keeps.handle)
@@ -746,6 +750,10 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 		}
 	}
 	failed, warn, capped := cache.trouble(apps)
+	var stale []string
+	if webGate != nil {
+		stale = cache.staleLogins(apps)
+	}
 	// Only the best-first order needs the numbers; the other two are a clock.
 	var worth map[string]float64
 	if order == orderBest {
@@ -787,7 +795,7 @@ func handleAll(w http.ResponseWriter, r *http.Request, root string, loader *page
 
 	writePage(w, tmpl, pageInput{
 		items: items, behind: behind, total: total, apps: apps, failed: failed, now: now,
-		sel: sel, tally: &tally, query: q, pins: pinned, commentSubs: sweep.comments.subs(), streams: streams, warn: warn, saved: saved, block: block,
+		sel: sel, tally: &tally, query: q, pins: pinned, commentSubs: sweep.comments.subs(), streams: streams, warn: warn, staleLogins: stale, saved: saved, block: block,
 		swipe: deck, order: order, worth: worth, updated: cache.sweptAt(), fetching: sweep.sweeping(), capped: capped,
 		summaryOpen: q.Get("summary") == "1", interests: interests.words(),
 		digestView: digesting, digest: digest, digestRunning: running, digestPrev: digestPrev,

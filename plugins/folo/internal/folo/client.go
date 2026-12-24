@@ -221,7 +221,7 @@ func (c *Client) setHeaders(req *http.Request, hasBody bool) {
 }
 
 func errSession(status int) error {
-	return fmt.Errorf("folo rejected the session (HTTP %d): the cookie may be invalid or expired", status)
+	return fmt.Errorf("folo session is stale: folo rejected the session (HTTP %d). Re-run 'tui folo --auth' to refresh it", status)
 }
 
 func envError(code int, msg string) string {

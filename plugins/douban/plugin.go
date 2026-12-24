@@ -28,6 +28,19 @@ import (
 // version is overridden at build time via -ldflags "-X ...plugins/douban.version=...".
 var version = "dev"
 
+// Login is how douban is signed in to, from the terminal or the web UI.
+var Login = core.Login{
+	URL: "https://www.douban.com",
+	Capture: func(s *core.Session) (map[string]string, error) {
+		hdr := s.CookieHeader("douban.com")
+		// dbcl2 is douban's login cookie; without it the timeline is a wall.
+		if hdr == "" || !strings.Contains(hdr, "dbcl2") {
+			return nil, errors.New("could not read a douban session (dbcl2 cookie); were you fully logged in?")
+		}
+		return map[string]string{"DBTUI_COOKIE": hdr}, nil
+	},
+}
+
 func Main() int {
 	core.LoadUserEnv()
 	if err := run(); err != nil {
@@ -58,14 +71,7 @@ func run() error {
 	if *auth {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return core.RunAuth(ctx, "https://www.douban.com", func(s *core.Session) (map[string]string, error) {
-			hdr := s.CookieHeader("douban.com")
-			// dbcl2 is douban's login cookie; without it the timeline is a wall.
-			if hdr == "" || !strings.Contains(hdr, "dbcl2") {
-				return nil, errors.New("could not read a douban session (dbcl2 cookie); were you fully logged in?")
-			}
-			return map[string]string{"DBTUI_COOKIE": hdr}, nil
-		})
+		return core.RunAuth(ctx, Login)
 	}
 
 	cfg, err := config.Load(*configPath)

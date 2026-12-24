@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -734,6 +735,20 @@ func (c *feedCache) trouble(apps []string) (failed []string, warn string, capped
 		}
 	}
 	return failed, warn, capped
+}
+
+// staleLogins is the plugins among these sources that want signing in to again.
+func (c *feedCache) staleLogins(apps []string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, a := range apps {
+		plugin, _ := pluginOf(a)
+		if c.status[a].Stale && !slices.Contains(out, plugin) {
+			out = append(out, plugin)
+		}
+	}
+	return out
 }
 
 func trimJoin(a, b string) string {

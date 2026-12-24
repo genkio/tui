@@ -9,7 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/storage"
@@ -92,26 +96,32 @@ func (s *Session) Eval(js string) (string, error) {
 	return out, err
 }
 
-// RunAuth drives a browser login and saves the captured credentials. It opens
-// loginURL in a detected Chromium browser under a dedicated persistent profile
-// (so re-login is rare, and it never drives your real profile, which modern
-// Chromium blocks CDP from anyway), waits for you to sign in and press Enter,
-// then passes the session to capture and upserts the returned vars into
-// UserEnvPath.
-func RunAuth(ctx context.Context, loginURL string, capture func(*Session) (map[string]string, error)) error {
-	browser, err := FindChromium()
+// Login is how one service is signed in to: the page to open, and what to keep
+// of the session once it is.
+type Login struct {
+	URL     string
+	Capture func(*Session) (map[string]string, error)
+}
+
+// OpenLogin starts the login browser on a blank page, under a dedicated
+// persistent profile (so re-login is rare, and it never drives your real
+// profile, which modern Chromium blocks CDP from anyway). shut lets the browser
+// write its cookies out before it goes, and is safe to call twice.
+func OpenLogin(ctx context.Context) (browser context.Context, shut func(), err error) {
+	path, err := FindChromium()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	// Always local, never under TUI_SYNC_DIR: a live Chromium profile does not
-	// survive file syncing, and the captured values land in UserEnvPath anyway.
-	profile := filepath.Join(userConfigDir(), "tui", "profile")
+	profile := loginProfile()
 	if err := os.MkdirAll(profile, 0o700); err != nil {
-		return err
+		return nil, nil, err
+	}
+	if loginBrowserPID() != 0 {
+		return nil, nil, errors.New("the login browser is already open on this machine; close it first")
 	}
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(browser),
+		chromedp.ExecPath(path),
 		chromedp.UserDataDir(profile),
 		chromedp.Flag("headless", false),
 		// Hide automation from bot detection: Google OAuth refuses sign-in
@@ -124,12 +134,103 @@ func RunAuth(ctx context.Context, loginURL string, capture func(*Session) (map[s
 		chromedp.Flag("disable-extensions", false),
 	)
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(ctx, opts...)
-	defer cancelAlloc()
-	browserCtx, cancel := chromedp.NewContext(allocCtx)
-	defer cancel()
+	browserCtx, _ := chromedp.NewContext(allocCtx)
+	shut = sync.OnceFunc(func() {
+		done := make(chan struct{})
+		go func() {
+			_ = chromedp.Cancel(browserCtx)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+		cancelAlloc()
+	})
+	if err := chromedp.Run(browserCtx); err != nil {
+		shut()
+		return nil, nil, fmt.Errorf("open browser: %w", err)
+	}
+	return browserCtx, shut, nil
+}
 
-	fmt.Printf("Opening %s in %s…\n", loginURL, filepath.Base(browser))
-	if err := chromedp.Run(browserCtx, chromedp.Navigate(loginURL)); err != nil {
+// loginProfile is always local, never under TUI_SYNC_DIR: a live Chromium
+// profile does not survive file syncing, and the captured values land in
+// UserEnvPath anyway.
+func loginProfile() string { return filepath.Join(userConfigDir(), "tui", "profile") }
+
+// loginBrowserPID is the running browser that holds the login profile, or 0. A
+// second one started on it hands over to the first and exits, which reads as a
+// crash.
+func loginBrowserPID() int {
+	// a symlink to "<host>-<pid>", left behind by a browser that was killed
+	held, err := os.Readlink(filepath.Join(loginProfile(), "SingletonLock"))
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(held[strings.LastIndexByte(held, '-')+1:])
+	if err != nil {
+		return 0
+	}
+	// The pid may be someone else's by now; only the browser names the profile.
+	out, _ := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output()
+	if !strings.Contains(string(out), "--user-data-dir="+loginProfile()) {
+		return 0
+	}
+	return pid
+}
+
+// CloseLoginBrowser asks a login browser left open to quit, and waits for it: a
+// server that was killed leaves one behind, and from the web UI there is no
+// other way to get at it.
+func CloseLoginBrowser() {
+	pid := loginBrowserPID()
+	if pid == 0 {
+		return
+	}
+	if p, err := os.FindProcess(pid); err == nil {
+		_ = p.Signal(syscall.SIGTERM)
+	}
+	for range 50 {
+		if loginBrowserPID() == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// Read takes what the login keeps out of a browser OpenLogin started.
+func (l Login) Read(browser context.Context) (map[string]string, error) {
+	var cookies []*network.Cookie
+	if err := chromedp.Run(browser, chromedp.ActionFunc(func(ctx context.Context) error {
+		c, err := storage.GetCookies().Do(ctx)
+		cookies = c
+		return err
+	})); err != nil {
+		return nil, fmt.Errorf("read cookies: %w", err)
+	}
+	vars, err := l.Capture(&Session{cookies: cookies, ctx: browser})
+	if err != nil {
+		return nil, err
+	}
+	if len(vars) == 0 {
+		return nil, errors.New("nothing captured; were you fully logged in?")
+	}
+	return vars, nil
+}
+
+// RunAuth drives a browser login from the terminal and saves the captured
+// credentials: it opens the login page, waits for you to sign in and press
+// Enter, then upserts what the login captures into UserEnvPath.
+func RunAuth(ctx context.Context, l Login) error {
+	browser, shut, err := OpenLogin(ctx)
+	if err != nil {
+		return err
+	}
+	defer shut()
+
+	fmt.Printf("Opening %s…\n", l.URL)
+	if err := chromedp.Run(browser, chromedp.Navigate(l.URL)); err != nil {
 		return fmt.Errorf("open browser: %w", err)
 	}
 
@@ -149,21 +250,9 @@ func RunAuth(ctx context.Context, loginURL string, capture func(*Session) (map[s
 		return errors.New("login cancelled")
 	}
 
-	var cookies []*network.Cookie
-	if err := chromedp.Run(browserCtx, chromedp.ActionFunc(func(ctx context.Context) error {
-		c, err := storage.GetCookies().Do(ctx)
-		cookies = c
-		return err
-	})); err != nil {
-		return fmt.Errorf("read cookies: %w", err)
-	}
-
-	vars, err := capture(&Session{cookies: cookies, ctx: browserCtx})
+	vars, err := l.Read(browser)
 	if err != nil {
 		return err
-	}
-	if len(vars) == 0 {
-		return errors.New("nothing captured; were you fully logged in?")
 	}
 	if err := UpsertUserEnv(vars); err != nil {
 		return err

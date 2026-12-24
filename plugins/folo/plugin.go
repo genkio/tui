@@ -25,6 +25,18 @@ import (
 // version is overridden at build time via -ldflags.
 var version = "dev"
 
+// Login is how folo is signed in to, from the terminal or the web UI.
+var Login = core.Login{
+	URL: "https://app.folo.is/timeline/articles/all/pending",
+	Capture: func(s *core.Session) (map[string]string, error) {
+		cookie := s.CookieHeader("folo.is")
+		if cookie == "" {
+			return nil, errors.New("no folo.is cookies captured; were you fully logged in?")
+		}
+		return map[string]string{"FOLO_COOKIE": cookie}, nil
+	},
+}
+
 func Main() int {
 	core.LoadUserEnv()
 	if err := run(); err != nil {
@@ -55,13 +67,7 @@ func run() error {
 	if *auth {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return core.RunAuth(ctx, "https://app.folo.is/timeline/articles/all/pending", func(s *core.Session) (map[string]string, error) {
-			cookie := s.CookieHeader("folo.is")
-			if cookie == "" {
-				return nil, errors.New("no folo.is cookies captured; were you fully logged in?")
-			}
-			return map[string]string{"FOLO_COOKIE": cookie}, nil
-		})
+		return core.RunAuth(ctx, Login)
 	}
 
 	cfg, err := config.Load(*configPath)

@@ -213,6 +213,7 @@ type pageInput struct {
 	tally        *feedTally // the chip counts from before sel narrowed items; nil when it didn't
 	query        url.Values // this page's query, which the chip links are built from
 	warn         string
+	staleLogins  []string
 	saved        *savedStore
 	tags         map[string][]string
 	tagFilters   []filterChip
@@ -311,8 +312,12 @@ type pageData struct {
 	SortMark  string
 	SortTitle string
 	Warn      string
-	HasApps   bool
-	Sel       string // the chip that is on ("app:x"), blank for the whole list
+	// The services behind Warn, each with a link to sign in to it again, and
+	// every one the settings dialog offers the same for.
+	StaleLogins []string
+	Logins      []string
+	HasApps     bool
+	Sel         string // the chip that is on ("app:x"), blank for the whole list
 	// Whose briefing this page has room for — a source, or "all" for the whole
 	// feed — and whether to open it on arrival (?summary=1, which is where a done
 	// icon on another page sends you). A briefing goes in place of the cards it is
@@ -853,14 +858,16 @@ func buildPageData(in pageInput) pageData {
 		DeckStart:     deckStart,
 		// Not on the summary chip's page: what clears a digest is its own next
 		// button, which clears exactly the batch it read.
-		BulkMark:   !in.savedView && !in.blockedView && !in.itemView && !in.digestView,
-		DeckHref:   deck,
-		Warn:       in.warn,
-		HasApps:    len(in.apps) > 0,
-		Cards:      cards,
-		TagFilters: in.tagFilters,
-		SavedTags:  tags,
-		TagOptions: savedTagOptions,
+		BulkMark:    !in.savedView && !in.blockedView && !in.itemView && !in.digestView,
+		DeckHref:    deck,
+		Warn:        in.warn,
+		StaleLogins: in.staleLogins,
+		Logins:      signinApps(),
+		HasApps:     len(in.apps) > 0,
+		Cards:       cards,
+		TagFilters:  in.tagFilters,
+		SavedTags:   tags,
+		TagOptions:  savedTagOptions,
 	}
 }
 

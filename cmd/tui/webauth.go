@@ -234,14 +234,8 @@ func (a *webAuth) login(w http.ResponseWriter, r *http.Request) {
 		}
 		writeLogin(w, http.StatusOK, next, "")
 	case http.MethodPost:
-		if !a.allowAttempt() {
-			writeLogin(w, http.StatusTooManyRequests, next, "Too many wrong passwords. Try again in a few minutes.")
-			return
-		}
-		given := sha256.Sum256([]byte(r.FormValue("password")))
-		if subtle.ConstantTimeCompare(given[:], a.digest[:]) != 1 {
-			a.recordFail()
-			writeLogin(w, http.StatusUnauthorized, next, "Wrong password.")
+		if status, msg := a.checkPassword(r.FormValue("password")); msg != "" {
+			writeLogin(w, status, next, msg)
 			return
 		}
 		a.setCookie(w, r, sessionCookie, sessionLife)
@@ -250,6 +244,19 @@ func (a *webAuth) login(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// checkPassword says what is wrong with an attempt, or nothing when it is right.
+func (a *webAuth) checkPassword(password string) (int, string) {
+	if !a.allowAttempt() {
+		return http.StatusTooManyRequests, "Too many wrong passwords. Try again in a few minutes."
+	}
+	given := sha256.Sum256([]byte(password))
+	if subtle.ConstantTimeCompare(given[:], a.digest[:]) != 1 {
+		a.recordFail()
+		return http.StatusUnauthorized, "Wrong password."
+	}
+	return http.StatusOK, ""
 }
 
 func (a *webAuth) allowAttempt() bool {

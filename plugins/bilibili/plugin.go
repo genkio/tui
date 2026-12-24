@@ -27,6 +27,20 @@ import (
 // version is overridden at build time via -ldflags "-X ...plugins/bilibili.version=...".
 var version = "dev"
 
+// Login is how bilibili is signed in to, from the terminal or the web UI.
+var Login = core.Login{
+	URL: "https://t.bilibili.com",
+	Capture: func(s *core.Session) (map[string]string, error) {
+		hdr := s.CookieHeader("bilibili.com")
+		// SESSDATA is bilibili's login cookie; without it the 动态 feed
+		// answers 账号未登录.
+		if hdr == "" || !strings.Contains(hdr, "SESSDATA") {
+			return nil, errors.New("could not read a bilibili session (SESSDATA cookie); were you fully logged in?")
+		}
+		return map[string]string{"BLTUI_COOKIE": hdr}, nil
+	},
+}
+
 func Main() int {
 	core.LoadUserEnv()
 	if err := run(); err != nil {
@@ -57,15 +71,7 @@ func run() error {
 	if *auth {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return core.RunAuth(ctx, "https://t.bilibili.com", func(s *core.Session) (map[string]string, error) {
-			hdr := s.CookieHeader("bilibili.com")
-			// SESSDATA is bilibili's login cookie; without it the 动态 feed
-			// answers 账号未登录.
-			if hdr == "" || !strings.Contains(hdr, "SESSDATA") {
-				return nil, errors.New("could not read a bilibili session (SESSDATA cookie); were you fully logged in?")
-			}
-			return map[string]string{"BLTUI_COOKIE": hdr}, nil
-		})
+		return core.RunAuth(ctx, Login)
 	}
 
 	cfg, err := config.Load(*configPath)

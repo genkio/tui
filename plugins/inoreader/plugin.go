@@ -25,6 +25,18 @@ import (
 // version is overridden at build time via -ldflags.
 var version = "dev"
 
+// Login is how inoreader is signed in to, from the terminal or the web UI.
+var Login = core.Login{
+	URL: "https://www.inoreader.com/all_articles",
+	Capture: func(s *core.Session) (map[string]string, error) {
+		cookie := s.CookieHeader("inoreader.com")
+		if cookie == "" {
+			return nil, errors.New("no inoreader.com cookies captured; were you fully logged in?")
+		}
+		return map[string]string{"INOREADER_COOKIE": cookie}, nil
+	},
+}
+
 func Main() int {
 	core.LoadUserEnv()
 	if err := run(); err != nil {
@@ -55,13 +67,7 @@ func run() error {
 	if *auth {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return core.RunAuth(ctx, "https://www.inoreader.com/all_articles", func(s *core.Session) (map[string]string, error) {
-			cookie := s.CookieHeader("inoreader.com")
-			if cookie == "" {
-				return nil, errors.New("no inoreader.com cookies captured; were you fully logged in?")
-			}
-			return map[string]string{"INOREADER_COOKIE": cookie}, nil
-		})
+		return core.RunAuth(ctx, Login)
 	}
 
 	cfg, err := config.Load(*configPath)

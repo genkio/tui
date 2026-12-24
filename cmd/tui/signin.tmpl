@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>sign in to {{.App}}</title>
+<style>
+:root{--bg:#111318;--card:#1a1d24;--line:#2a2f3a;--fg:#e6e9ee;--muted:#949ba8;--accent:#4a9eff;--bad:#f85149}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f9;--card:#fff;--line:#d5d9e0;--fg:#1b1f26;--muted:#6b7280;--accent:#1a73e8;--bad:#d64545}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif}
+[hidden]{display:none!important}
+a{color:var(--accent)}
+input,button{font:inherit;box-sizing:border-box;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+#ask,#over,.refusal{max-width:400px;margin:12vh auto 0;padding:0 16px}
+#ask form{display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;margin:0 0 8px}
+p{margin:0 0 12px}
+.muted{color:var(--muted);font-size:14px}
+.err{color:var(--bad);font-size:14px;margin:0}
+/* On top, where a phone's keyboard can't cover it. */
+#bar{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);padding:8px;display:flex;flex-wrap:wrap;gap:6px}
+#bar button{padding:8px 10px;font-size:14px}
+#bar button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+#says{flex:1 1 100%;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#says b{color:var(--fg)}
+#type{flex:1 1 140px;min-width:0}
+#view{display:block;width:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--card)}
+#view:not([src]){visibility:hidden}
+</style></head><body>
+{{if .Refusal}}<div class="refusal"><h1>sign in to {{.App}}</h1><p>{{.Refusal}}</p><a href="/">back to the feed</a></div>
+{{else}}<div id="ask"><h1>sign in to {{.App}}</h1>
+<p class="muted">Opens the login browser on the server and shows it here. If {{.App}} is still signed in there, its session is refreshed and there is nothing else to do.</p>
+<form id="start" method="post" action="/signin/start">
+<input type="hidden" name="app" value="{{.App}}">
+<input type="text" name="username" value="tui" autocomplete="username" hidden>
+<label for="pw">this page's own password</label>
+<input type="password" id="pw" name="password" autocomplete="current-password" required>
+<p class="err" id="askerr" role="alert"></p>
+<button class="main" type="submit">open {{.App}}</button>
+<a href="/">back to the feed</a>
+</form></div>
+<div id="live" hidden><div id="bar">
+<div id="says" role="status"></div>
+<input id="type" type="text" aria-label="type into the login page" placeholder="type into the page" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false">
+<button type="button" data-key="Backspace" aria-label="delete">⌫</button>
+<button type="button" data-key="Tab">tab</button>
+<button type="button" data-key="Enter">enter</button>
+<button type="button" data-key="Back">back</button>
+<button type="button" data-key="Reload">reload</button>
+<button type="button" id="drag" aria-pressed="false" title="for a slider: a finger drags what is under it rather than scrolling the page">drag</button>
+<button type="button" id="cancel">cancel</button>
+<button type="button" class="main" id="done">I'm signed in</button>
+</div><img id="view" alt="the login page" draggable="false"></div>
+<div id="over" hidden><h1 id="overtitle"></h1><p id="oversays"></p><p><a href="/">back to the feed</a> · <a href="/signin?app={{.App}}">start again</a></p></div>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var app = {{.App}}, token = '', seq = 0, size = null, over = false, resumed = false;
+  var view = $('view'), type = $('type');
+
+  function show(id){ ['ask', 'live', 'over'].forEach(function(k){ $(k).hidden = k !== id; }); }
+  // Kept for the tab: a phone drops the page when it is left for another app,
+  // to fetch a code say, and loads it afresh on the way back.
+  var KEY = 'tui:signin:' + app;
+  function remember(v){ try { v ? sessionStorage.setItem(KEY, v) : sessionStorage.removeItem(KEY); } catch(err){} }
+  function finish(title, says){
+    over = true; remember(''); view.removeAttribute('src');
+    $('overtitle').textContent = title; $('oversays').textContent = says; show('over');
+  }
+  function call(path, body){
+    return fetch('/signin/' + path, {method: 'POST', headers: {'X-Signin': token}, body: body, cache: 'no-store'});
+  }
+
+  $('start').addEventListener('submit', function(e){
+    e.preventDefault();
+    var btn = e.submitter || this.querySelector('button'), fd = new FormData(this);
+    fd.append('w', Math.min(innerWidth, 1280));
+    fd.append('h', Math.max(innerHeight - 120, 480));
+    btn.disabled = true; $('askerr').textContent = '';
+    fetch('/signin/start', {method: 'POST', body: fd, cache: 'no-store'}).then(function(res){
+      if (!res.ok) return res.text().then(function(m){ throw new Error(m.trim()); });
+      return res.json();
+    }).then(function(d){
+      token = d.token; remember(token); $('pw').value = ''; show('live'); poll();
+    }).catch(function(err){
+      btn.disabled = false; $('askerr').textContent = err.message || 'could not start';
+    });
+  });
+
+  var words = {opening: 'opening the browser…', checking: 'checking whether you are still signed in…', saving: 'trying the session out…', live: 'sign in below, then tap “I\'m signed in”'};
+  function says(state, msg, host){
+    var el = $('says'); el.textContent = '';
+    if (host){ var b = document.createElement('b'); b.textContent = host; el.append(b, ' · '); }
+    el.append(msg || words[state] || state);
+    $('done').disabled = state !== 'live';
+  }
+
+  function poll(){
+    if (over) return;
+    fetch('/signin/frame?after=' + seq, {headers: {'X-Signin': token}, cache: 'no-store'}).then(function(res){
+      if (res.status === 410){
+        if (resumed){ remember(''); show('ask'); return; }
+        finish('closed', 'That sign-in is over.'); return;
+      }
+      resumed = false;
+      if (!res.ok) throw new Error(res.status);
+      var h = res.headers, state = h.get('X-State'), msg = decodeURIComponent(h.get('X-Msg') || '');
+      seq = +h.get('X-Seq');
+      if (state === 'done'){ finish('signed in', app + ' is signed in again, and a fetch is on its way.'); return; }
+      if (state === 'closed'){ finish('closed', msg); return; }
+      says(state, msg, decodeURIComponent(h.get('X-Host') || ''));
+      if (res.status === 204){ poll(); return; }
+      size = h.get('X-Size').split(',').map(Number);
+      return res.blob().then(function(blob){
+        var old = view.src; view.src = URL.createObjectURL(blob);
+        if (old) URL.revokeObjectURL(old);
+        poll();
+      });
+    }).catch(function(){
+      // The phone was away in another app, fetching a code say.
+      if (!over) setTimeout(poll, 1000);
+    });
+  }
+
+  // One request at a time, so what was typed arrives in the order it was typed.
+  var queue = [], sending = false;
+  function send(ev){
+    var last = queue[queue.length - 1];
+    if (last && last.t === ev.t && ev.t === 'move') queue[queue.length - 1] = ev;
+    else if (last && last.t === ev.t && ev.t === 'wheel'){ last.dx += ev.dx; last.dy += ev.dy; }
+    else queue.push(ev);
+    flush();
+  }
+  function flush(){
+    if (sending || !queue.length) return;
+    sending = true;
+    var batch = queue; queue = [];
+    call('input', JSON.stringify(batch)).catch(function(){}).then(function(){ sending = false; flush(); });
+  }
+
+  function at(e){
+    var r = view.getBoundingClientRect();
+    return {x: (e.clientX - r.left) * size[0] / r.width, y: (e.clientY - r.top) * size[1] / r.height};
+  }
+  var touch = null, dragging = false;
+  view.addEventListener('pointerdown', function(e){
+    if (!size || touch || !e.isPrimary) return;
+    e.preventDefault(); view.setPointerCapture(e.pointerId);
+    var p = at(e);
+    touch = {start: p, last: p, moved: false, drag: dragging || e.pointerType === 'mouse'};
+    if (touch.drag) send({t: 'down', x: p.x, y: p.y});
+  });
+  view.addEventListener('pointermove', function(e){
+    if (!touch || !e.isPrimary) return;
+    var p = at(e);
+    if (touch.drag){ send({t: 'move', x: p.x, y: p.y}); touch.last = p; return; }
+    if (!touch.moved && Math.hypot(p.x - touch.start.x, p.y - touch.start.y) < 8) return;
+    touch.moved = true;
+    send({t: 'wheel', x: touch.start.x, y: touch.start.y, dx: touch.last.x - p.x, dy: touch.last.y - p.y});
+    touch.last = p;
+  });
+  function lift(e){
+    if (!touch || !e.isPrimary) return;
+    var p = touch.last, t = touch; touch = null;
+    if (t.drag) send({t: 'up', x: p.x, y: p.y});
+    else if (!t.moved && e.type === 'pointerup'){
+      send({t: 'down', x: t.start.x, y: t.start.y});
+      send({t: 'up', x: t.start.x, y: t.start.y});
+    }
+  }
+  view.addEventListener('pointerup', lift);
+  view.addEventListener('pointercancel', lift);
+  view.addEventListener('wheel', function(e){
+    if (!size) return;
+    e.preventDefault(); var p = at(e);
+    send({t: 'wheel', x: p.x, y: p.y, dx: e.deltaX, dy: e.deltaY});
+  }, {passive: false});
+  $('drag').addEventListener('click', function(){
+    dragging = !dragging; this.setAttribute('aria-pressed', dragging);
+  });
+
+  // The field only passes things on: it is emptied as it is typed into, since
+  // what it holds may be a password.
+  var composing = false;
+  function pass(){ if (type.value){ send({t: 'text', text: type.value}); type.value = ''; } }
+  type.addEventListener('compositionstart', function(){ composing = true; });
+  type.addEventListener('compositionend', function(){ composing = false; pass(); });
+  type.addEventListener('input', function(){ if (!composing) pass(); });
+  type.addEventListener('keydown', function(e){
+    if (e.isComposing || composing || e.keyCode === 229) return;
+    if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Backspace'){ e.preventDefault(); send({t: 'key', text: e.key}); }
+  });
+  document.querySelectorAll('[data-key]').forEach(function(b){
+    // Keeps the keyboard up: a tap here would take the focus off the field.
+    b.addEventListener('pointerdown', function(e){ e.preventDefault(); });
+    b.addEventListener('click', function(){ send({t: 'key', text: b.dataset.key}); });
+  });
+  $('done').addEventListener('click', function(){ this.disabled = true; call('done').catch(function(){}); });
+  $('cancel').addEventListener('click', function(){ call('cancel').catch(function(){}); });
+  try { token = sessionStorage.getItem(KEY) || ''; } catch(err){}
+  if (token){ resumed = true; show('live'); poll(); }
+})();
+</script>{{end}}</body></html>

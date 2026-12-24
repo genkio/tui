@@ -26,6 +26,18 @@ import (
 // version is overridden at build time via -ldflags "-X ...plugins/reddit.version=...".
 var version = "dev"
 
+// Login is how reddit is signed in to, from the terminal or the web UI.
+var Login = core.Login{
+	URL: "https://www.reddit.com",
+	Capture: func(s *core.Session) (map[string]string, error) {
+		hdr := s.CookieHeader("reddit.com")
+		if hdr == "" || !strings.Contains(hdr, "reddit_session") {
+			return nil, errors.New("could not read a reddit session (reddit_session cookie); were you fully logged in?")
+		}
+		return map[string]string{"RDTUI_COOKIE": hdr}, nil
+	},
+}
+
 func Main() int {
 	core.LoadUserEnv()
 	if err := run(); err != nil {
@@ -56,13 +68,7 @@ func run() error {
 	if *auth {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return core.RunAuth(ctx, "https://www.reddit.com", func(s *core.Session) (map[string]string, error) {
-			hdr := s.CookieHeader("reddit.com")
-			if hdr == "" || !strings.Contains(hdr, "reddit_session") {
-				return nil, errors.New("could not read a reddit session (reddit_session cookie); were you fully logged in?")
-			}
-			return map[string]string{"RDTUI_COOKIE": hdr}, nil
-		})
+		return core.RunAuth(ctx, Login)
 	}
 
 	cfg, err := config.Load(*configPath)

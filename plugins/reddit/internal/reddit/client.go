@@ -85,7 +85,7 @@ func (c *Client) fetch(ctx context.Context, endpoint string, limit int) ([]Post,
 
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, fmt.Errorf("reddit rejected the session (HTTP %d); re-run make auth", resp.StatusCode)
+		return nil, fmt.Errorf("reddit session is stale: reddit rejected the session (HTTP %d). Re-run 'tui reddit --auth' to refresh it", resp.StatusCode)
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, fmt.Errorf("reddit returned HTTP 404 for %s", endpoint)
 	case resp.StatusCode == http.StatusTooManyRequests:

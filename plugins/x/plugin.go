@@ -26,6 +26,19 @@ import (
 // version is overridden at build time via -ldflags "-X ...plugins/x.version=...".
 var version = "dev"
 
+// Login is how x is signed in to, from the terminal or the web UI.
+var Login = core.Login{
+	URL: "https://x.com/home",
+	Capture: func(s *core.Session) (map[string]string, error) {
+		token := s.Cookie("auth_token", "x.com", "twitter.com")
+		ct0 := s.Cookie("ct0", "x.com", "twitter.com")
+		if token == "" || ct0 == "" {
+			return nil, errors.New("could not read auth_token/ct0 cookies; were you fully logged in?")
+		}
+		return map[string]string{"XTUI_AUTH_TOKEN": token, "XTUI_CT0": ct0}, nil
+	},
+}
+
 func Main() int {
 	core.LoadUserEnv()
 	if err := run(); err != nil {
@@ -57,14 +70,7 @@ func run() error {
 	if *auth {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return core.RunAuth(ctx, "https://x.com/home", func(s *core.Session) (map[string]string, error) {
-			token := s.Cookie("auth_token", "x.com", "twitter.com")
-			ct0 := s.Cookie("ct0", "x.com", "twitter.com")
-			if token == "" || ct0 == "" {
-				return nil, errors.New("could not read auth_token/ct0 cookies; were you fully logged in?")
-			}
-			return map[string]string{"XTUI_AUTH_TOKEN": token, "XTUI_CT0": ct0}, nil
-		})
+		return core.RunAuth(ctx, Login)
 	}
 
 	cfg, err := config.Load(*configPath)

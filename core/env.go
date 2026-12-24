@@ -123,7 +123,10 @@ func UpsertUserEnv(vars map[string]string) error {
 			lines = append(lines, line)
 		}
 	}
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600) // a file that was already there kept its own mode
 }
 
 // shellQuote single-quotes v the way sh needs, escaping any embedded quote as

@@ -30,6 +30,16 @@ var pluginMains = map[string]func() int{
 	"bilibili":  bilibili.Main,
 }
 
+// pluginLogins is the services the web UI can sign in to: the ones it reads.
+var pluginLogins = map[string]core.Login{
+	"x":         x.Login,
+	"inoreader": inoreader.Login,
+	"folo":      folo.Login,
+	"reddit":    reddit.Login,
+	"douban":    douban.Login,
+	"bilibili":  bilibili.Login,
+}
+
 // runPluginIfRequested runs a plugin and exits when the first argument names
 // one, so this binary doubles as every app. The subcommand is dropped from
 // os.Args first so the plugin's own flag parser sees only its flags.

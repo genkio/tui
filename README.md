@@ -30,6 +30,23 @@ your session, so install one if you haven't. Credentials and settings live in
 `~/.config/tui/env`. Reading a story with `o` uses
 [carbonyl](https://github.com/genkio/carbonyl), installed as a dependency.
 
+### Signing in again from the web UI
+
+A session that expires while you are away from the server can be renewed from
+the page. The warning over the feed links to it, and the settings dialog lists
+every service. It opens the login browser on the server, the same profile
+`--auth` uses, and shows it on the page: tap, scroll and type into it, sign in,
+then tap **I'm signed in**. If the profile is still signed in, that is found out
+by itself and there is nothing to do. The new session is tried against the
+service first, and the old one is kept if it is refused.
+
+It needs `TUI_WEB_PASSWORD`, asks for it every time, and works only over https
+(`tailscale serve`) or on the server itself. One login browser is open at a time,
+and it closes after five minutes without input. A screen lock on the server does
+not get in the way. A passkey or Touch ID does, and so does a QR code meant for
+the phone you are holding: pick a password or a texted code there. A slider
+puzzle needs **drag** switched on first.
+
 ### Syncing state between devices
 
 Point `TUI_SYNC_DIR` (or `tui serve --sync-dir <dir>`) at a synced folder to carry
