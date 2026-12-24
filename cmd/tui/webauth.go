@@ -120,9 +120,17 @@ func (a *webAuth) owner(r *http.Request) bool {
 	return direct(r) || a.validCookie(r, sessionCookie)
 }
 
+// machineName is what the local network calls this machine, without its domain.
+var machineName = func() string {
+	name, _ := os.Hostname()
+	name, _, _ = strings.Cut(strings.ToLower(name), ".")
+	return name
+}()
+
 // ownHost is a name only this machine or its tailnet answers to. Any other can be
 // a stranger's domain repointed at this address, whose page the browser then
-// takes for one of ours.
+// takes for one of ours. That goes for another machine's bare or .local name too,
+// which anybody on the same wifi can answer for; .ts.net is Tailscale's alone.
 func ownHost(host string) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -131,7 +139,20 @@ func ownHost(host string) bool {
 	if _, err := netip.ParseAddr(host); err == nil {
 		return true
 	}
-	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".ts.net") || strings.HasSuffix(host, ".local")
+	return host == "localhost" || strings.HasSuffix(host, ".ts.net") ||
+		machineName != "" && (host == machineName || host == machineName+".local")
+}
+
+// ownHostOnly stands in for the gate when no password is set: with nothing to ask
+// for, a name that is not ours can only be refused.
+func ownHostOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !ownHost(r.Host) {
+			http.Error(w, "not a name of this server: open it by its address, or set "+webPasswordEnv+" to serve it under another", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 var relayHeaders = []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip"}

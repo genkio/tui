@@ -252,15 +252,24 @@ func TestShareButtonSendsTheSignedPageOnlyBehindAPassword(t *testing.T) {
 // A stranger's domain can be repointed at this address, and its page is then
 // same-origin with the server as far as the browser can tell.
 func TestDirectOnlyUnderANameOfOurs(t *testing.T) {
+	was := machineName
+	machineName = "mac"
+	t.Cleanup(func() { machineName = was })
 	for host, want := range map[string]bool{
 		"127.0.0.1:8080": true, "[::1]:8080": true, "100.100.1.1:8080": true, "localhost:8080": true,
 		"mac:8080": true, "mac.tail.ts.net:8080": true, "Mac.local": true,
 		"evil.example:8080": false, "127.0.0.1.evil.example": false, "ts.net.evil.example": false, "evilts.net": false,
+		"evil:8080": false, "evil.local:8080": false, "mac.evil.local": false, "": false,
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.Host, req.RemoteAddr = host, "127.0.0.1:5000"
 		if got := direct(req); got != want {
 			t.Errorf("%s: direct = %v, want %v", host, got, want)
+		}
+		rec := httptest.NewRecorder()
+		ownHostOnly(http.NotFoundHandler()).ServeHTTP(rec, req)
+		if let := rec.Code != http.StatusForbidden; let != want {
+			t.Errorf("%s with no password set: let in = %v, want %v", host, let, want)
 		}
 	}
 }

@@ -421,7 +421,7 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 	}
 	fmt.Println("  (ctrl-c to stop)")
 
-	var handler http.Handler = mux
+	handler := ownHostOnly(mux)
 	if webGate != nil {
 		handler = webGate.wrap(mux)
 	}
