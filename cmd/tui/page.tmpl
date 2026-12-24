@@ -32,7 +32,7 @@
       if (moved) redirect();
       return;
     }
-    if (u.searchParams.get('blocked') === '1') return;
+    if (u.searchParams.get('blocked') === '1' || u.searchParams.has('q')) return;
     // In the list a card is marked read by scrolling past it, which makes where
     // the page starts ours rather than the browser's to restore: Firefox puts a
     // reload back at the old offset, and every card above it would then be
@@ -412,6 +412,28 @@ button.viewlink{background:none;border:0;border-bottom:1px dotted var(--line);pa
 .radios label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .radios span{color:var(--muted)}
 .radios input:checked+span{color:var(--fg)}
+.searchdlg input[type=search]{
+  display:block;width:100%;min-height:44px;padding:0 12px;color:var(--fg);background:var(--bg);
+  border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px; /* smaller, and iOS zooms the page to it */
+}
+.scopes{display:flex;flex-wrap:wrap;gap:0 18px;margin:12px 0 6px;padding:0;border:0;font-size:14px;font-weight:600}
+.scopes legend{padding:0;color:var(--muted);font-size:13px;font-weight:400}
+.scopes label{display:inline-flex;align-items:center;gap:7px;min-height:44px;cursor:pointer}
+.scopes input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.searchdlg menu .go{color:var(--accent);border-color:var(--accent)}
+.searchdlg menu #searchx{margin-right:auto}
+.found{margin-bottom:12px}
+.found .fq{color:var(--fg);font-weight:700;overflow-wrap:anywhere}
+.found button,.pager a{background:none;border:0;padding:0;min-height:32px;color:var(--accent);font:inherit;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer}
+.found button:disabled{color:var(--muted)}
+.summary.answer{display:block;margin-bottom:12px}
+.summary.answer summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:600}
+.summary.answer .pfrom{display:block;margin-top:2px;color:var(--muted);font-size:13px}
+.summary.answer .pfrom a{color:inherit}
+.looked{margin:12px 0 0;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.pager{display:flex;justify-content:space-between;padding:6px 2px 20px}
+.pager a:only-child:last-child{margin-left:auto}
+.pager a.newer:only-child{margin-left:0}
 .hid{display:none}
 .empty{color:var(--muted);font-style:italic}
 .note{padding:16px;color:var(--muted);border:1px dashed var(--line);border-radius:12px;font-size:15px}
@@ -557,7 +579,7 @@ video.ffs{object-fit:cover !important}
 .guest .dacts .save,.guest .footer .save,.guest .footer .keep,.guest .footer .gist{display:none}
 </style>
 </head><body{{if .Guest}} class="guest"{{end}}>
-<div id="state" data-savedview="{{if .SavedView}}true{{else}}false{{end}}" data-blockedview="{{if .BlockedView}}true{{else}}false{{end}}" data-skippedview="{{if .SkippedView}}true{{else}}false{{end}}" data-itemview="{{if .ItemView}}true{{else}}false{{end}}" data-guest="{{if .Guest}}true{{else}}false{{end}}" data-swipe="{{if .Swipe}}true{{else}}false{{end}}" data-deckstart="{{.DeckStart}}" data-more="{{if .More}}true{{else}}false{{end}}" data-sel="{{.Sel}}" data-sumlang="{{.SumLang}}" hidden></div>
+<div id="state" data-savedview="{{if .SavedView}}true{{else}}false{{end}}" data-blockedview="{{if .BlockedView}}true{{else}}false{{end}}" data-skippedview="{{if .SkippedView}}true{{else}}false{{end}}" data-itemview="{{if .ItemView}}true{{else}}false{{end}}" data-searchview="{{if .Search}}true{{else}}false{{end}}" data-guest="{{if .Guest}}true{{else}}false{{end}}" data-swipe="{{if .Swipe}}true{{else}}false{{end}}" data-deckstart="{{.DeckStart}}" data-more="{{if .More}}true{{else}}false{{end}}" data-sel="{{.Sel}}" data-sumlang="{{.SumLang}}" hidden></div>
 <div class="wrap">
 {{if not .Guest}}<header>
   <button class="filteropen" id="filtersOpen" type="button" title="pick what this list shows" aria-label="filters" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>{{range .Picked}}{{if .Color}}<span class="chip" style="background:{{.Color}}">{{.Label}}</span>{{else}}<span class="plabel">{{.Label}}</span>{{end}}{{end}}</button>
@@ -567,7 +589,8 @@ video.ffs{object-fit:cover !important}
   {{end}}{{if .ClearBlocked}}<button class="sortlink headbutton" id="clearBlocked" type="button" data-total="{{.Blocked}}" title="delete all stored blocked items">clear</button>
   {{end}}{{if .DeckHref}}<a class="decklink" id="decklink" href="{{.DeckHref}}" title="{{if .Swipe}}a deck, one card at a time — tap for the scrolling list{{else}}a scrolling list — tap for the swipe deck{{end}}"><span class="dmark">{{if .Swipe}}▭{{else}}▤{{end}}</span>{{if .Swipe}}deck{{else}}list{{end}}</a>
   {{end}}{{if .SortHref}}<a class="sortlink" id="sortlink" href="{{.SortHref}}" title="{{.SortTitle}}"><span class="sarrow">{{.SortMark}}</span>{{.SortWord}}</a>
-  {{end}}{{if .HasApps}}<button class="settings" id="settingsOpen" type="button" title="{{if .Capped}}settings — a service's backlog runs deeper than the sweep reached{{else}}settings{{end}}" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  {{end}}<button class="settings" id="searchOpen" type="button" title="search everything stored, or ask it a question" aria-label="search" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+  {{if .HasApps}}<button class="settings" id="settingsOpen" type="button" title="{{if .Capped}}settings — a service's backlog runs deeper than the sweep reached{{else}}settings{{end}}" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   {{end}}</header>
 {{end}}{{if .Warn}}<div class="warn">⚠ {{.Warn}}{{range .StaleLogins}} <a class="signin" href="/signin?app={{.}}">sign in to {{.}}</a>{{end}}</div>
 {{end}}<div class="warn mishap hid" id="mishap" data-id="">⚠ <span class="msay" id="mishapsays"></span><button class="mishapx" id="mishapx" type="button" title="dismiss until the next one" aria-label="dismiss">×</button></div>
@@ -575,18 +598,24 @@ video.ffs{object-fit:cover !important}
 <div class="warn hid" id="offline">⚠ {{if .SavedView}}Offline — this is the saved list as it stood when the server was last in reach, and nothing here can be saved, tagged or played until it is again.{{else}}Offline — the server is not in reach. The saved list is the part that reads without it.{{end}}</div>
 {{if not .Guest}}<div class="filters quick" id="quick">{{range .Quick}}<a class="fchip{{if .Pile}} flink{{end}}{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Title}} title="{{.Title}}"{{end}}><span>{{.Label}}</span><span class="fn">{{.Count}}{{if .Capped}}+{{end}}</span>{{if .Of}}<span class="fof" data-of0="{{.Of}}">/{{.Of}}</span>{{end}}</a>{{end}}</div>
 <dialog class="filtersdlg" id="filtersdlg"><div class="filters{{if .SubsShown}} focus{{end}}" id="filters">{{range .Filters}}{{if not .Pile}}<div class="fgroup{{if .Sources}} fsrc{{end}}">{{range .Chips}}{{if .Summarize}}<span class="fpair">{{end}}<a class="fchip{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Pinned}} data-pinned="1"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{if .Color}}<span class="chip" style="background:{{.Color}}">{{.Label}}</span>{{else}}<span>{{.Label}}</span>{{end}}<span class="fn{{if .State}} {{.State}}{{end}}">{{.Count}}{{if .Capped}}+{{end}}</span></a>{{if .Summarize}}<button class="fsum" id="fsum-{{.Key}}" type="button" data-app="{{.Key}}" data-says="{{.Says}}" data-state="idle" title="summarize {{.Says}}'s unread backlog" aria-label="summarize {{.Says}}'s unread backlog"><svg class="fsumi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l1.85 4.45L18.3 9.5l-4.45 1.85L12 15.8l-1.85-4.45L5.7 9.5l4.45-1.85z"/><path d="M18.1 15.1l.78 1.87 1.87.78-1.87.78-.78 1.87-.78-1.87-1.87-.78 1.87-.78z"/></svg><span class="fspin" aria-hidden="true"></span></button></span>{{end}}{{end}}</div>{{end}}{{end}}{{if and .Filters .TagFilters}}<span class="filtersep">|</span>{{end}}{{if .TagFilters}}<span class="fgroup tagfilters" id="tagfilters">{{range .TagFilters}}<a class="fchip{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="tag" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"><span>{{.Label}}</span><span class="fn">{{.Count}}</span></a>{{end}}</span>{{end}}<div class="fgroup"><a class="fchip flink" href="{{if .SavedView}}{{.PileHref}}{{else}}/?saved=1{{end}}" data-on="{{if .SavedView}}1{{else}}0{{end}}"><span>saved</span><span class="fn savedn">{{.Saved}}</span></a>{{range .Filters}}{{if .Pile}}{{range .Chips}}<a class="fchip flink{{if .Hidden}} hid{{end}}" href="{{.Href}}" data-kind="{{.Kind}}" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Title}} title="{{.Title}}"{{end}}><span>{{.Label}}</span><span class="fn">{{.Count}}</span>{{if .Of}}<span class="fof" data-of0="{{.Of}}">/{{.Of}}</span>{{end}}</a>{{end}}{{end}}{{end}}<a class="fchip flink" href="{{if .SkippedView}}{{.PileHref}}{{else}}/?skipped=1{{end}}" data-on="{{if .SkippedView}}1{{else}}0{{end}}" title="what the sift skipped for you — read them here to check it"><span>skipped</span><span class="fn">{{.Skipped}}</span></a><a class="fchip flink" href="{{if .BlockedView}}{{.PileHref}}{{else}}/?blocked=1{{end}}" data-on="{{if .BlockedView}}1{{else}}0{{end}}"><span>blocked</span><span class="fn">{{.Blocked}}</span></a></div>{{if .Subs}}<span class="fgroup subs" id="subs">{{range .Subs}}<a class="fchip{{if .Empty}} none{{end}}" href="{{.Href}}" data-kind="sub" data-key="{{.Key}}" data-on="{{if .On}}1{{else}}0{{end}}"{{if .Pinned}} data-pinned="1"{{end}} title="{{.Title}}"><span class="slabel">{{.Label}}</span><span class="fn">{{.Count}}</span></a>{{end}}</span>{{end}}</div><div class="filterfoot"><button id="pinSel" type="button" data-on="{{if .Pinned}}1{{else}}0{{end}}"{{if not .CanPin}} disabled title="pick a source or one of its subcategories first"{{else if .Pinned}} title="take the selected chip out of pinned"{{else}} title="gather everything from the selected chip under pinned, whatever the sift makes of it"{{end}}>{{if .Pinned}}unpin{{else}}pin{{end}} selected chip</button>{{if .CanComments}}<button id="subComments" type="button" data-on="{{if .Comments}}1{{else}}0{{end}}" title="{{if .Comments}}fetch this subreddit's posts alone; the comments already here stay{{else}}bring in the new comments on this subreddit's posts of the last week, as items of their own{{end}}">{{if .Comments}}stop fetching comments{{else}}fetch comments{{end}}</button>{{end}}{{if .EmptySubs}}<button id="emptySubs" type="button" data-n="{{.EmptySubs}}" title="the ones with nothing unread, to pick or pin">show empty chips ({{.EmptySubs}})</button>{{end}}</div></dialog>
-{{end}}{{if .SummaryApp}}<div class="summary" id="summary" data-app="{{.SummaryApp}}" data-open="{{if .SummaryOpen}}1{{else}}0{{end}}"></div>
+<dialog id="searchdlg" class="kwdlg searchdlg" closedby="any" aria-labelledby="searchttl"><form id="searchform" action="/" method="get"><h2 id="searchttl">search</h2><input type="search" id="searchq" name="q" value="{{with .Search}}{{.Query}}{{end}}" required maxlength="300" placeholder="words, or a question" aria-label="words, or a question" enterkeyhint="search" autocapitalize="none" autocomplete="off"><fieldset class="scopes"><legend>look in</legend><label><input type="checkbox" name="in" value="title"{{if .Scope.Title}} checked{{end}}>titles</label><label><input type="checkbox" name="in" value="body"{{if .Scope.Body}} checked{{end}}>content</label><label><input type="checkbox" name="in" value="summary"{{if .Scope.Summary}} checked{{end}}>summaries</label></fieldset><p class="kwhelp"><b>Search</b> finds items with every word you type; put a phrase in quotes. <b>Ask</b> sends your question and the items it finds to ChatGPT, and takes about 20 seconds.</p><menu><button type="button" id="searchx">cancel</button><button type="button" class="go" id="searchask">ask</button><button class="go">search</button></menu></form></dialog>
+{{end}}{{with .Search}}<div class="smeta found">{{if .Asked}}<span class="fq">{{.Query}}</span><button type="button" id="askagain">ask again</button>{{else}}<span><span class="fq">{{.Query}}</span> · {{.Found}}{{if .Capped}}+{{end}} {{if eq .Found 1}}item{{else}}items{{end}}{{if or .Newer .Older}}, newest first, {{.From}} to {{.To}}{{end}}</span><button type="button" id="askagain">ask this instead</button>{{end}}</div>
+{{if .Asked}}<div class="summary answer" id="answer"{{with .Answer}} data-id="{{.ID}}" data-state="{{.State}}"{{end}}>{{with .Answer}}{{if eq .State "running"}}<div class="smeta" role="status">Looking, then reading what turns up. This takes about 20 seconds.</div>{{else if eq .State "failed"}}<div class="smeta">No answer: {{.Err}}</div>{{else if .HTML}}<div class="body">{{.HTML}}</div>{{else}}<div class="smeta">Nothing stored matches that.</div>{{end}}{{if .Searches}}<p class="looked">{{if .Items}}Read {{len .Items}} items{{if .Cited}}, the cited ones first below{{end}}. {{end}}Searched for {{range $i, $s := .Searches}}{{if $i}} · {{end}}{{$s}}{{end}}</p>{{end}}{{else}}<div class="smeta">The server no longer has this answer. Ask again to get a new one.</div>{{end}}</div>
+{{else if .Passages}}<details class="summary answer"{{if not .Found}} open{{end}}><summary>{{len .Passages}} in summaries</summary><div class="body"><ul>{{range .Passages}}<li>{{.HTML}}<span class="pfrom">{{if .Href}}<a href="{{.Href}}">{{.From}}</a>{{else}}{{.From}}{{end}}</span></li>{{end}}</ul></div></details>
+{{else if not .Found}}<div class="note">Nothing stored carries {{if .Scope.Summary}}those words, in an item or a summary{{else}}all of those words{{end}}.</div>
+{{end}}{{end}}{{if .SummaryApp}}<div class="summary" id="summary" data-app="{{.SummaryApp}}" data-open="{{if .SummaryOpen}}1{{else}}0{{end}}"></div>
 {{end}}{{if .BlockedView}}{{if not .Cards}}<div class="note">{{if .Sel}}Nothing blocked from that chip.{{else}}Nothing blocked yet. Add a <b>keyword</b> and any post whose title carries it is kept out of the feed and filed here instead.{{end}}</div>
 {{end}}{{else if .SavedView}}{{if not .Cards}}<div class="note">{{if or .Sel .TagSelected}}Nothing saved from that chip.{{else}}Nothing saved yet. Tap <b>save</b> on any item to keep it here.{{end}}</div>
 {{end}}{{else if .SkippedView}}{{if not .Cards}}<div class="note">{{if .Sel}}Nothing set aside from that chip.{{else}}Nothing set aside. Every fetch is sifted as it lands, and what the model thinks you can skip shows up here, to be read anyway or cleared in one go.{{end}}</div>
 {{end}}{{else if .DigestView}}{{with .Digest}}<div class="summary digest" id="digest" data-id="{{.ID}}" data-gen="{{.Stamp}}" data-running="{{if .Running}}1{{else}}0{{end}}"><div class="smeta">{{.Count}} {{if not .Cleared}}unread {{end}}items{{if .When}}, summarized {{.When}}{{end}}{{if gt .Waiting 1}}<span class="sold" title="summaries waiting behind this one">{{.Waiting}} waiting</span>{{end}}{{if not .Cleared}}<button class="rest" id="digretry" type="button" title="write this summary again over the same items">retry</button>{{end}}</div><div class="body">{{.HTML}}</div><div class="sfoot">{{if $.DigestPrev}}<a class="rest prev" id="digprev" href="{{$.DigestPrev}}" title="show the summary before this one again">prev</a>{{end}}{{if .Cleared}}<a class="rest" id="digafter" href="{{.Next}}" title="show the summary after this one">next</a>{{else}}<button class="rest" id="dignext" type="button" title="mark every item this read as read, and show the next summary">next</button>{{end}}</div></div>
 {{else}}<div class="note" id="dignote" data-running="{{if .DigestRunning}}1{{else}}0{{end}}">{{if .DigestRunning}}Reading the backlog — this takes a minute or two.{{else}}No summary waiting. Every fetch summarizes the next couple of hundred unread items and leaves the briefing here.{{end}}{{if .DigestPrev}} <a id="digprev" href="{{.DigestPrev}}">See the last one again.</a>{{end}}</div>
-{{end}}{{else if .ItemView}}{{else if not .HasApps}}<div class="note">No reader app is logged in. Run <code>tui &lt;app&gt; --auth</code> on the host, then refresh this page.</div>
+{{end}}{{else if or .ItemView .Search}}{{else if not .HasApps}}<div class="note">No reader app is logged in. Run <code>tui &lt;app&gt; --auth</code> on the host, then refresh this page.</div>
 {{else if not .Cards}}<div class="note">{{if .Sel}}Nothing unread from that chip.{{else}}Inbox zero across every timeline.{{end}}</div>
 {{end}}{{if and .Swipe .Cards}}<div class="deckwrap"><div class="deck" id="deck">{{range .Cards}}{{template "card" .}}
 {{end}}</div></div>
 <div class="note hid" id="deckEnd">Deck's empty — that's every card.</div>
 {{else}}{{range .Cards}}{{template "card" .}}
+{{end}}{{end}}{{with .Search}}{{if or .Newer .Older}}<div class="pager">{{if .Newer}}<a class="newer" href="{{.Newer}}">newer</a>{{end}}{{if .Older}}<a href="{{.Older}}">older</a>{{end}}</div>
 {{end}}{{end}}{{if .SavedView}}<div class="note offkept hid" id="offkept"></div>
 {{end}}{{if and .Swipe .Cards}}<div id="deckNav" class="deckctl"><button id="deckPrev" class="deckbtn" type="button" title="mark unread and show the previous item" aria-label="previous item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5L8 12L15 19"/></svg></button><button id="deckNext" class="deckbtn" type="button" title="mark read and show the next item" aria-label="next item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L16 12L9 19"/></svg></button></div>
 {{end}}{{if and .Cards .BulkMark}}<button id="markAll" class="markall{{if .Swipe}} fab{{end}}" type="button" data-total="{{.Total}}"{{if .Swipe}} title="mark all {{.Total}} items in this feed read"{{end}}>{{if .Swipe}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5L10 17.5L19 6.5"/></svg>{{else}}✓ mark all {{.Total}} read{{end}}</button>
@@ -648,6 +677,9 @@ var SKIPPED_VIEW = document.getElementById('state').getAttribute('data-skippedvi
 // the link rather than by working through the feed, so nothing on it is read by
 // having been looked at.
 var ITEM_VIEW = document.getElementById('state').getAttribute('data-itemview') === 'true';
+// What a search or a question turned up: items from any time, most of them read
+// long ago, looked at because you went looking.
+var SEARCH_VIEW = document.getElementById('state').getAttribute('data-searchview') === 'true';
 // ...and that link opened by somebody it was shared with, who can reach the one
 // page and its media but none of the server's state around it.
 var GUEST = document.getElementById('state').getAttribute('data-guest') === 'true';
@@ -945,7 +977,7 @@ function exemptBehind(){
 // single item's page is a link somebody followed, so scrolling through any of
 // them must not mark anything read; in swipe mode the throw does the marking,
 // not the scroll.
-if (!SWIPE && !SAVED_VIEW && !BLOCKED_VIEW && !ITEM_VIEW) {
+if (!SWIPE && !SAVED_VIEW && !BLOCKED_VIEW && !ITEM_VIEW && !SEARCH_VIEW) {
   exemptBehind();
   document.querySelectorAll('article.card').forEach(function(c){ obs.observe(c); });
   // A restore can also land after this script has run, and it arrives as a
@@ -2787,6 +2819,49 @@ if(clearBlockedBtn) clearBlockedBtn.addEventListener('click', function(){
       dlg.showModal();
     }
   } catch(err){}
+})();
+
+// Search is a page of its own (/?q=), so the back button has somewhere to go
+// back to. A question is asked with a POST first and its page carries the id of
+// the answer, so a reload, or a tab the phone brings back, asks nothing again.
+(function(){
+  var dlg = document.getElementById('searchdlg'), open = document.getElementById('searchOpen');
+  if (!dlg || !open) return;
+  var form = document.getElementById('searchform'), field = document.getElementById('searchq');
+  open.addEventListener('click', function(){ dlg.showModal(); field.focus(); field.select(); });
+  document.getElementById('searchx').addEventListener('click', function(){ dlg.close(); });
+  // Safari has no closedby
+  if (!('closedBy' in HTMLDialogElement.prototype)) dlg.addEventListener('click', function(e){
+    if (e.target !== dlg) return;
+    var r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+  });
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    leaveFor('/?' + new URLSearchParams(new FormData(form)).toString());
+  });
+  function ask(b){
+    if (!form.reportValidity()) return;
+    b.disabled = true;
+    fetch('/ask', {method:'POST', body:new URLSearchParams(new FormData(form))})
+      .then(function(res){ if(!res.ok) return res.text().then(function(m){ throw new Error(m); }); return res.json(); })
+      .then(function(d){ leaveFor(d.page); })
+      .catch(function(err){ toast((err && err.message || '').trim() || 'could not ask that'); })
+      .then(function(){ b.disabled = false; });
+  }
+  var go = document.getElementById('searchask'), again = document.getElementById('askagain');
+  go.addEventListener('click', function(){ ask(go); });
+  if (again) again.addEventListener('click', function(){ form.reset(); ask(again); });
+  var box = document.getElementById('answer');
+  if (box && box.dataset.state === 'running') (function wait(){
+    setTimeout(function(){
+      fetch('/ask?id=' + encodeURIComponent(box.dataset.id)).then(function(res){
+        if (res.status === 404) return {state: 'gone'};
+        if (!res.ok) throw 0;
+        return res.json();
+      }).then(function(d){ if (d.state === 'running') wait(); else location.reload(); }, wait);
+    }, 1200);
+  })();
 })();
 
 // The order and layout toggles: each a link to this same page the other way

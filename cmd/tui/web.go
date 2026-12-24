@@ -125,6 +125,14 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 		return err
 	}
 	sift := newSifter(cache, interests, mishaps)
+	find, err := openSearcher(db.path, digests, func(app, id string) (core.Item, bool) {
+		return findItem(app, id, time.Now(), cache, saved, rendered)
+	})
+	if err != nil {
+		return err
+	}
+	defer find.close()
+	asks := newAsker(find)
 	flusher := newMarkFlusher(root, cache)
 	ylen := newYTLens()
 	sweep := newSweeper(root, cache, flusher, block, drain, every)
@@ -142,7 +150,7 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	var workers sync.WaitGroup
-	workers.Add(4)
+	workers.Add(5)
 	defer func() {
 		stop()
 		workers.Wait()
@@ -168,11 +176,20 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 		sift.serve(ctx)
 	}()
 
+	go func() {
+		defer workers.Done()
+		asks.serve(ctx)
+	}()
+
 	webGate = newWebAuthFromEnv()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
+			return
+		}
+		if searchQuery(r.URL.Query().Get("q")) != "" {
+			handleSearch(w, r, loader, find, asks, cache, saved, block, rendered)
 			return
 		}
 		handleAll(w, r, root, loader, cache, sweep, saved, tags, block, rendered, sum, interests, pins)
@@ -271,6 +288,14 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 			w.Header().Set("Allow", "GET, POST")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
+	})
+	mux.HandleFunc("/ask", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost && r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET, POST")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		handleAsk(w, r, asks)
 	})
 	// The pile of digests a fetch writes by itself: GET reports on the run and
 	// takes the language the page is reading in, POST is the two things that can

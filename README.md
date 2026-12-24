@@ -30,6 +30,27 @@ your session, so install one if you haven't. Credentials and settings live in
 `~/.config/tui/env`. Reading a story with `o` uses
 [carbonyl](https://github.com/genkio/carbonyl), installed as a dependency.
 
+### Searching what is stored
+
+The magnifier in the header opens a search over everything the server holds,
+read or not, as far back as the first fetch. What the blocked keywords caught is
+left out. **titles**, **content** and **summaries** say where to look, in any
+combination; an x post has no title of its own, so **titles** reads all of it.
+Nothing on a results page is marked read by being scrolled past.
+
+**search** finds the items that carry every word you type, newest first. Words
+match anywhere, inside longer ones too ("art" finds "start"), and quotes keep a
+phrase together. The source chips narrow what it found. It holds the newest 5000
+matches. The page has a URL of its own (`/?q=iphone+agent&in=title&in=body`),
+and `&json=1` gives the same as JSON.
+
+**ask** is for a question. The model turns it into up to a dozen searches, in
+English, Chinese and Japanese, and reads the best 80 items they find. The answer
+sits over those items, the ones it cites first. That takes about 20 seconds, and
+sends the question and those items to the same ChatGPT account the summaries use
+(see **Summarizing a backlog**). The last 20 answers are kept until the server
+restarts.
+
 ### Signing in again from the web UI
 
 A session that expires while you are away from the server can be renewed from

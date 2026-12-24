@@ -237,6 +237,8 @@ type pageInput struct {
 	// The feed's own unread, for the all chip on the saved, skipped and blocked
 	// pages, whose tally is of the pile.
 	feedUnread int
+	// A search or a question, and what it came to (see handleSearch).
+	search *searchPage
 	// One item on a page of its own, reached by its own URL (see itemHref).
 	itemView bool
 	guest    bool // ...opened through a shared link, by somebody without the password
@@ -287,8 +289,10 @@ type pageData struct {
 	// and whether it is what this page is showing.
 	Skipped      int
 	SkippedView  bool
-	ItemView     bool // one item, on its own URL
-	Guest        bool // ...opened through a shared link, so none of the reader's own controls
+	Search       *searchPage
+	Scope        searchScope // what the search dialog has ticked
+	ItemView     bool        // one item, on its own URL
+	Guest        bool        // ...opened through a shared link, so none of the reader's own controls
 	ClearBlocked bool
 	Keywords     int
 	KeywordText  string
@@ -584,7 +588,7 @@ func buildPageData(in pageInput) pageData {
 
 	// The saved and blocked lists are for looking back over, not triage: no deck
 	// on either, whatever the server was started with.
-	swipe := in.swipe && !in.savedView && !in.blockedView && !in.itemView
+	swipe := in.swipe && !in.savedView && !in.blockedView && !in.itemView && in.search == nil
 	cl := listClips
 	if swipe {
 		cl = swipeClips
@@ -661,7 +665,7 @@ func buildPageData(in pageInput) pageData {
 		tally = *in.tally
 	}
 	filters := chipRow(tally, in.apps, in.pins, bad, in.sel, in.query)
-	pileView := in.savedView || in.skippedView || in.blockedView
+	pileView := in.savedView || in.skippedView || in.blockedView || in.search != nil
 	// The whole feed's chip carries the "+" the header used to: with a service's
 	// backlog deeper than the sweep reached, even that number is short.
 	// On a pile's page it is still the feed, not all of the pile: that is the
@@ -763,6 +767,8 @@ func buildPageData(in pageInput) pageData {
 		picked = append(picked, filterChip{Label: "skipped"})
 	case in.blockedView:
 		picked = append(picked, filterChip{Label: "blocked"})
+	case in.search != nil:
+		picked = append(picked, filterChip{Label: "search"})
 	}
 	for _, g := range filters {
 		for _, c := range g.Chips {
@@ -780,6 +786,10 @@ func buildPageData(in pageInput) pageData {
 	head := "all — tui"
 	if in.itemView && len(in.items) > 0 {
 		head = headTitle(in.items[0])
+	}
+	scope := parseSearchScope(nil)
+	if in.search != nil {
+		head, scope = in.search.Query, in.search.Scope
 	}
 
 	// The history tail goes in front of the cards, after everything that counts
@@ -824,6 +834,8 @@ func buildPageData(in pageInput) pageData {
 		BlockedView:   in.blockedView,
 		SkippedView:   in.skippedView,
 		Skipped:       in.skipped,
+		Search:        in.search,
+		Scope:         scope,
 		ItemView:      in.itemView,
 		Guest:         in.guest,
 		ClearBlocked:  in.blockedView && in.block.count() > 0,
@@ -858,7 +870,7 @@ func buildPageData(in pageInput) pageData {
 		DeckStart:     deckStart,
 		// Not on the summary chip's page: what clears a digest is its own next
 		// button, which clears exactly the batch it read.
-		BulkMark:    !in.savedView && !in.blockedView && !in.itemView && !in.digestView,
+		BulkMark:    !in.savedView && !in.blockedView && !in.itemView && !in.digestView && in.search == nil,
 		DeckHref:    deck,
 		Warn:        in.warn,
 		StaleLogins: in.staleLogins,
@@ -1557,7 +1569,7 @@ func chipHref(q url.Values, sel feedSel) string {
 		// The filter params this replaces, one no page carries, the briefing flag
 		// and the cleared digest prev went back to: a pick is a page of cards,
 		// whatever the page it was tapped from happened to be showing.
-		case "app", "type", "rank", "gist", "digest", "mine", "pinned", "x", "sub", "json", "summary", "at":
+		case "app", "type", "rank", "gist", "digest", "mine", "pinned", "x", "sub", "json", "summary", "at", "from":
 		default:
 			out[k] = v
 		}

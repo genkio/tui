@@ -745,36 +745,41 @@ in the one theme instead of repeating it.
 	}
 
 	for i, it := range items {
-		fmt.Fprintf(&b, "--- item %d\n", i+1)
-		if s := strings.TrimSpace(it.Source); s != "" {
-			fmt.Fprintf(&b, "source: %s\n", s)
-		}
-		if a := strings.TrimSpace(it.Author); a != "" && a != strings.TrimSpace(it.Source) {
-			fmt.Fprintf(&b, "author: %s\n", a)
-		}
-		if it.Age != "" {
-			fmt.Fprintf(&b, "age: %s\n", it.Age)
-		}
-		if ty := itemType(it); ty != "text" {
-			fmt.Fprintf(&b, "carries: %s\n", ty)
-		}
-		fmt.Fprintf(&b, "page: %s\n", itemHref(it.App, it.ID))
-		// A post with no title of its own (x) has only a body, and one whose title
-		// is that body over again would otherwise be printed twice.
-		title := strings.TrimSpace(itemTitle(it))
-		body := strings.TrimSpace(it.Body)
-		if title != "" && title != body {
-			fmt.Fprintf(&b, "title: %s\n", oneLine(title))
-		}
-		if it.Quote != nil {
-			body = strings.TrimSpace(body + "\n\n" + it.Quote.Inline())
-		}
-		if body != "" {
-			fmt.Fprintf(&b, "text: %s\n", clipRunes(body, summaryBodyRunes))
-		}
+		writePromptItem(&b, i+1, it)
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// writePromptItem is one item as a prompt gives it to the model.
+func writePromptItem(b *strings.Builder, n int, it core.Item) {
+	fmt.Fprintf(b, "--- item %d\n", n)
+	if s := strings.TrimSpace(it.Source); s != "" {
+		fmt.Fprintf(b, "source: %s\n", s)
+	}
+	if a := strings.TrimSpace(it.Author); a != "" && a != strings.TrimSpace(it.Source) {
+		fmt.Fprintf(b, "author: %s\n", a)
+	}
+	if it.Age != "" {
+		fmt.Fprintf(b, "age: %s\n", it.Age)
+	}
+	if ty := itemType(it); ty != "text" {
+		fmt.Fprintf(b, "carries: %s\n", ty)
+	}
+	fmt.Fprintf(b, "page: %s\n", itemHref(it.App, it.ID))
+	// A post with no title of its own (x) has only a body, and one whose title
+	// is that body over again would otherwise be printed twice.
+	title := strings.TrimSpace(itemTitle(it))
+	body := strings.TrimSpace(it.Body)
+	if title != "" && title != body {
+		fmt.Fprintf(b, "title: %s\n", oneLine(title))
+	}
+	if it.Quote != nil {
+		body = strings.TrimSpace(body + "\n\n" + it.Quote.Inline())
+	}
+	if body != "" {
+		fmt.Fprintf(b, "text: %s\n", clipRunes(body, summaryBodyRunes))
+	}
 }
 
 // itemSummaryPrompt writes the discussion request: what the card is, the
@@ -919,6 +924,16 @@ func clipRunes(s string, n int) string {
 // the feed server's own working directory would be handing it a repository it
 // has no business in.
 func piSummary(ctx context.Context, prompt string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	defer cancel()
+	md, err := runPi(ctx, prompt, summaryReasoning)
+	if err != nil && ctx.Err() != nil {
+		return "", fmt.Errorf("the summary took longer than %s — try one source at a time", summaryTimeout)
+	}
+	return md, err
+}
+
+func runPi(ctx context.Context, prompt, reasoning string) (string, error) {
 	bin, err := piPath()
 	if err != nil {
 		return "", err
@@ -929,13 +944,11 @@ func piSummary(ctx context.Context, prompt string) (string, error) {
 	}
 	defer os.RemoveAll(dir)
 
-	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, bin,
 		"--print",
 		"--provider", summaryProvider,
 		"--model", summaryModel,
-		"--thinking", summaryReasoning,
+		"--thinking", reasoning,
 		"--no-tools",
 		"--no-extensions",
 		"--no-skills",
@@ -948,14 +961,11 @@ func piSummary(ctx context.Context, prompt string) (string, error) {
 	cmd.Stdout = &out
 	cmd.Stderr = &log
 	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return "", fmt.Errorf("the summary took longer than %s — try one source at a time", summaryTimeout)
-		}
 		return "", fmt.Errorf("pi failed: %s", piTrouble(log.String(), err))
 	}
 	md := strings.TrimSpace(out.String())
 	if md == "" {
-		return "", errors.New("pi returned an empty summary")
+		return "", errors.New("pi returned nothing")
 	}
 	return md, nil
 }
