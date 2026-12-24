@@ -158,7 +158,7 @@ func (a *asker) run(ctx context.Context, got *answer) error {
 	for _, h := range hits {
 		given[h.item.Key()] = true
 	}
-	page, cited := keepCitations(linkify(unswapCitations(md)), given)
+	page, cited := citedHTML(md, func(key string) bool { return given[key] })
 	got.HTML, got.Cited = template.HTML(page), len(cited)
 	place := func(h askHit) int {
 		if i := slices.Index(cited, h.item.Key()); i >= 0 {

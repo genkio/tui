@@ -393,7 +393,7 @@ func (s *summarizer) briefApp(ctx context.Context, ask summaryAsk) summaryJob {
 		// The same Markdown renderer the cards use, so a briefing's links, lists
 		// and tables come out as the rest of the page's prose does and the model's
 		// output cannot bring HTML of its own with it.
-		HTML:      linkify(unswapCitations(md)),
+		HTML:      proseHTML(md),
 		Generated: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -468,7 +468,7 @@ func (s *summarizer) briefItem(ctx context.Context, ask summaryAsk) summaryJob {
 	}
 	return summaryJob{
 		State: "done", Lang: ask.lang, Count: th.Count,
-		HTML:      linkify(md),
+		HTML:      proseHTML(md),
 		Generated: time.Now().UTC().Format(time.RFC3339),
 	}
 }

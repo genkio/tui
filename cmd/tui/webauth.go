@@ -120,6 +120,20 @@ func (a *webAuth) owner(r *http.Request) bool {
 	return direct(r) || a.validCookie(r, sessionCookie)
 }
 
+// ownHost is a name only this machine or its tailnet answers to. Any other can be
+// a stranger's domain repointed at this address, whose page the browser then
+// takes for one of ours.
+func ownHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".ts.net") || strings.HasSuffix(host, ".local")
+}
+
 var relayHeaders = []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip"}
 
 var (
@@ -132,6 +146,9 @@ var (
 // address, since 100.64/10 is also what carrier-grade NAT hands out on some
 // networks.
 func direct(r *http.Request) bool {
+	if !ownHost(r.Host) {
+		return false
+	}
 	for _, h := range relayHeaders {
 		if r.Header.Get(h) != "" {
 			return false

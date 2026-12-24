@@ -425,6 +425,9 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 	if webGate != nil {
 		handler = webGate.wrap(mux)
 	}
+	// This machine and its tailnet are let in with no password, so any site open
+	// in a browser on one of them could otherwise post here as its owner.
+	handler = http.NewCrossOriginProtection().Handler(handler)
 	srv := &http.Server{Handler: handler}
 	go func() {
 		<-ctx.Done()

@@ -395,20 +395,23 @@ func searchHref(q url.Values, from int) string {
 	return "/?" + out.Encode()
 }
 
-// keepCitations takes the links out of a model's answer that are not to an item
-// it was given, and returns the ones that are, in the order they are cited. The
-// items are strangers' posts, and one can ask for a link as well as a person can.
-func keepCitations(src string, given map[string]bool) (string, []string) {
+// citedHTML renders a model's prose with no way out of this server in it: no
+// images, and no links but to items keep allows, which come back in the order
+// they are cited. What it read is strangers' posts, and one can ask for an image
+// whose address carries the rest of them as well as a person can.
+func citedHTML(md string, keep func(key string) bool) (string, []string) {
+	src := linkify(unswapCitations(md))
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(src))
 	if err != nil {
-		return html.EscapeString(src), nil
+		return html.EscapeString(md), nil
 	}
+	doc.Find("img").Remove()
 	var cited []string
 	doc.Find("a").Each(func(_ int, a *goquery.Selection) {
 		href, _ := a.Attr("href")
 		if u, err := url.Parse(href); err == nil && u.Scheme == "" && u.Host == "" && u.Path == "/item" {
 			key := core.Key(u.Query().Get("app"), u.Query().Get("id"))
-			if given[key] {
+			if keep(key) {
 				if !slices.Contains(cited, key) {
 					cited = append(cited, key)
 				}
@@ -417,12 +420,17 @@ func keepCitations(src string, given map[string]bool) (string, []string) {
 		}
 		a.ReplaceWithHtml(html.EscapeString(a.Text()))
 	})
-	doc.Find("img").Remove()
 	out, err := doc.Find("body").Html()
 	if err != nil {
-		return html.EscapeString(src), nil
+		return html.EscapeString(md), nil
 	}
 	return out, cited
+}
+
+// proseHTML is citedHTML for a briefing, which may cite any item.
+func proseHTML(md string) string {
+	out, _ := citedHTML(md, func(string) bool { return true })
+	return out
 }
 
 func writeAskJSON(w http.ResponseWriter, code int, v any) {

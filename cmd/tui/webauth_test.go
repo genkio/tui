@@ -17,7 +17,7 @@ import (
 // from the given remote address (a tunnel's is 127.0.0.1 plus its headers).
 func gated(a *webAuth, method, target, remote string, header http.Header, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, nil)
-	req.RemoteAddr = remote
+	req.Host, req.RemoteAddr = "127.0.0.1:8080", remote
 	for k, vs := range header {
 		for _, v := range vs {
 			req.Header.Add(k, v)
@@ -69,7 +69,7 @@ func TestDirectOnlyWithoutARelay(t *testing.T) {
 		{"cgnat on a lan, not the tailnet", "100.101.2.3:5000", lanLocal, nil, false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req.RemoteAddr = tc.remote
+		req.Host, req.RemoteAddr = "127.0.0.1:8080", tc.remote
 		for k, v := range tc.header {
 			req.Header[k] = v
 		}
@@ -246,5 +246,21 @@ func TestShareButtonSendsTheSignedPageOnlyBehindAPassword(t *testing.T) {
 	want := `data-link="` + strings.ReplaceAll(webGate.itemLink("reddit", "77"), "&", "&amp;") + `"`
 	if !strings.Contains(body, want) {
 		t.Errorf("the share button should carry %s", want)
+	}
+}
+
+// A stranger's domain can be repointed at this address, and its page is then
+// same-origin with the server as far as the browser can tell.
+func TestDirectOnlyUnderANameOfOurs(t *testing.T) {
+	for host, want := range map[string]bool{
+		"127.0.0.1:8080": true, "[::1]:8080": true, "100.100.1.1:8080": true, "localhost:8080": true,
+		"mac:8080": true, "mac.tail.ts.net:8080": true, "Mac.local": true,
+		"evil.example:8080": false, "127.0.0.1.evil.example": false, "ts.net.evil.example": false, "evilts.net": false,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host, req.RemoteAddr = host, "127.0.0.1:5000"
+		if got := direct(req); got != want {
+			t.Errorf("%s: direct = %v, want %v", host, got, want)
+		}
 	}
 }
