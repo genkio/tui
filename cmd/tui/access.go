@@ -22,9 +22,9 @@ func homeOnly(next http.Handler) http.Handler {
 	})
 }
 
-// served is a request tailscale serve passed on for a tailnet peer. A proxy adds
-// the address it was reached from last, so what a client claimed for itself comes
-// before it; a funnel or another tunnel puts an internet address there.
+// served is a request tailscale serve passed on for a tailnet peer. Each
+// proxy on the way adds the address it was reached from, so a funnel or another
+// tunnel leaves an internet one there, wherever in the chain it sits.
 func served(r *http.Request) bool {
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil || !remote.Addr().Unmap().IsLoopback() || !ownHost(r.Host) {
@@ -33,9 +33,13 @@ func served(r *http.Request) bool {
 	if r.Header.Get("Tailscale-Funnel-Request") != "" || r.Header.Get("Cf-Connecting-Ip") != "" {
 		return false
 	}
-	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	from, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-1]))
-	return err == nil && (inTailnet(from.Unmap()) || from.Unmap().IsLoopback())
+	for _, hop := range strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",") {
+		from, err := netip.ParseAddr(strings.TrimSpace(hop))
+		if err != nil || !inTailnet(from.Unmap()) && !from.Unmap().IsLoopback() {
+			return false
+		}
+	}
+	return true
 }
 
 // machineName is what the local network calls this machine, without its domain.

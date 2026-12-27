@@ -280,3 +280,28 @@ func TestFetchTakesAQuote(t *testing.T) {
 		t.Errorf("got %+v quoting %+v", ws[0], q)
 	}
 }
+
+func TestSessionStaysOnHTTPSThroughARedirect(t *testing.T) {
+	echo := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("cookie=" + r.Header.Get("Cookie")))
+	}
+	plain := httptest.NewServer(http.HandlerFunc(echo))
+	t.Cleanup(plain.Close)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/echo", echo)
+	mux.Handle("/down", http.RedirectHandler(plain.URL, http.StatusFound))
+	mux.Handle("/along", http.RedirectHandler("/echo", http.StatusFound))
+	secure := httptest.NewTLSServer(mux)
+	t.Cleanup(secure.Close)
+	was := client
+	client = secure.Client()
+	t.Cleanup(func() { client = was })
+
+	for path, want := range map[string]string{"/along": "cookie=SUB=x", "/down": "cookie="} {
+		ws, err := Fetch(context.Background(), parser(t, `module.exports = { login: { url: "https://127.0.0.1/", domain: "127.0.0.1", cookie: "SUB" },
+			fetch() { return [{ id: "1", title: get("`+secure.URL+path+`") }] } }`), "SUB=x")
+		if err != nil || ws[0].Title != want {
+			t.Errorf("%s: %+v, %v, want %q", path, ws, err, want)
+		}
+	}
+}

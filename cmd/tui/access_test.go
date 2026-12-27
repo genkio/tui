@@ -63,6 +63,7 @@ func TestHomeOnly(t *testing.T) {
 		{"a funnel", "mac.tail.ts.net", "127.0.0.1:5000", nil, http.Header{"X-Forwarded-For": {"203.0.113.9"}}, false},
 		{"a funnel, by its own word", "mac.tail.ts.net", "127.0.0.1:5000", nil, http.Header{"X-Forwarded-For": {"100.64.0.9"}, "Tailscale-Funnel-Request": {"?1"}}, false},
 		{"a tunnel handed a forged hop", "mac.tail.ts.net", "127.0.0.1:5000", nil, http.Header{"X-Forwarded-For": {"100.64.0.9, 203.0.113.9"}}, false},
+		{"a tunnel behind a proxy of our own", "mac.tail.ts.net", "127.0.0.1:5000", nil, http.Header{"X-Forwarded-For": {"203.0.113.9, 127.0.0.1"}}, false},
 		{"cloudflared", "tui.example.com", "127.0.0.1:5000", nil, http.Header{"X-Forwarded-For": {"203.0.113.9"}, "Cf-Connecting-Ip": {"203.0.113.9"}}, false},
 		{"a proxy that says nothing of who asked", "mac.tail.ts.net", "127.0.0.1:5000", nil, http.Header{"X-Forwarded-Host": {"mac.tail.ts.net"}}, false},
 	} {

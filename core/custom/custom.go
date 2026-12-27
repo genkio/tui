@@ -242,7 +242,20 @@ func (r *runtime) get(link string, opts goja.Value) (string, error) {
 	for k, v := range o.Headers {
 		req.Header.Set(k, v)
 	}
-	res, err := client.Do(req)
+	c := *client
+	if r.login != nil {
+		// Go carries a Cookie header along to the same host over plain http too.
+		c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if !r.login.covers(req.URL) {
+				req.Header.Del("Cookie")
+			}
+			return nil
+		}
+	}
+	res, err := c.Do(req)
 	if err != nil {
 		return "", err
 	}
