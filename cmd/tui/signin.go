@@ -28,10 +28,9 @@ import (
 // machine, the page shows its picture and sends back what is done to it, and
 // the session it ends up with is saved the way `tui <app> --auth` saves one.
 //
-// Whoever drives it holds a browser with every service's login in it, so
-// starting one asks for the password whatever cookie or tailnet the request
-// came with, and only over https. What that gives back is a token for the one
-// session, which everything after it must carry.
+// Whoever drives it holds a browser with every service's login in it, so it
+// works only over https. Starting one gives back a token for the one session,
+// which everything after it must carry.
 const (
 	signinIdle  = 5 * time.Minute
 	signinLimit = 20 * time.Minute
@@ -53,8 +52,7 @@ const (
 )
 
 type signins struct {
-	ctx  context.Context
-	gate *webAuth
+	ctx context.Context
 
 	login  func(app string) (core.Login, bool)
 	open   func(ctx context.Context, loginURL string, w, h int, on func(signinFrame)) (signinView, error)
@@ -69,9 +67,9 @@ type signins struct {
 	run      *signinRun
 }
 
-func newSignins(ctx context.Context, root string, gate *webAuth, saved func()) *signins {
+func newSignins(ctx context.Context, root string, saved func()) *signins {
 	return &signins{
-		ctx: ctx, gate: gate, login: loginOf, open: openLoginView,
+		ctx: ctx, login: loginOf, open: openLoginView,
 		try: func(ctx context.Context, app string, vars map[string]string) error {
 			return tryLogin(ctx, root, app, vars)
 		},
@@ -79,12 +77,8 @@ func newSignins(ctx context.Context, root string, gate *webAuth, saved func()) *
 	}
 }
 
-// signinApps is what the page offers to sign in to: nothing without a password
-// to ask for first.
+// signinApps is what the page offers to sign in to.
 func signinApps() []string {
-	if webGate == nil {
-		return nil
-	}
 	out := make([]string, 0, len(pluginLogins))
 	for app := range pluginLogins {
 		out = append(out, app)
@@ -329,9 +323,6 @@ func (s *signins) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // refusal is why this request may not go near a login browser, if it may not.
 func (s *signins) refusal(r *http.Request) string {
-	if s.gate == nil {
-		return "set " + webPasswordEnv + " first: signing in from here has to be behind a password"
-	}
 	if !private(r) {
 		return "open this page over https to sign in: what you type would cross the network in the clear"
 	}
@@ -360,10 +351,6 @@ func (s *signins) handleStart(w http.ResponseWriter, r *http.Request) {
 	app := r.FormValue("app")
 	if _, ok := s.login(app); !ok {
 		http.Error(w, "no such service to sign in to", http.StatusBadRequest)
-		return
-	}
-	if status, msg := s.gate.checkPassword(r.FormValue("password")); msg != "" {
-		http.Error(w, msg, status)
 		return
 	}
 	size := func(name string, low, high int) int {

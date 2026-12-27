@@ -61,9 +61,8 @@ then tap **I'm signed in**. If the profile is still signed in, that is found out
 by itself and there is nothing to do. The new session is tried against the
 service first, and the old one is kept if it is refused.
 
-It needs `TUI_WEB_PASSWORD`, asks for it every time, and works only over https
-(`tailscale serve`) or on the server itself. One login browser is open at a time,
-and it closes after five minutes without input. A screen lock on the server does
+It works only over https (`tailscale serve`) or on the server itself. One login
+browser is open at a time, and it closes after five minutes without input. A screen lock on the server does
 not get in the way. A passkey or Touch ID does, and so does a QR code meant for
 the phone you are holding: pick a password or a texted code there. A slider
 puzzle needs **drag** switched on first.
@@ -218,7 +217,10 @@ them alone during import. Once the server starts and the synced `feed.db`
 snapshot exists, those legacy JSON state files can be deleted.
 
 The server binds `0.0.0.0` by default so your other devices reach it, and
-prints the Tailscale URL to open when `tailscale` is on PATH. It exposes only
+prints the URL to open when `tailscale` is on PATH. There is no password: it
+answers this machine, its tailnet and the local network, so run it on a network
+you trust. It refuses the internet, whether through a forwarded port,
+`tailscale funnel` or another tunnel. It exposes only
 the merged `all` view (no per-app views, no login flow): each logged-in feed
 app's unread items, newest-first. Reading happens by scrolling, like the
 terminal: a card is marked read the moment it scrolls fully off the top of the

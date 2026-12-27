@@ -141,9 +141,6 @@ func TestCustomPluginWithALogin(t *testing.T) {
 	dir := pluginsDir(t)
 	writePlugin(t, dir, "my-forum.js", `module.exports = { login: { url: "https://a.example/in", domain: "a.example", cookie: "SUB" }, fetch() { signedOut() } }`)
 	writePlugin(t, dir, "open.js", `module.exports = { fetch() { return [] } }`)
-	was := webGate
-	webGate = newWebAuth("hunter2")
-	t.Cleanup(func() { webGate = was })
 
 	apps := signinApps()
 	if !slices.Contains(apps, "my-forum") || slices.Contains(apps, "open") || !slices.Contains(apps, "reddit") {

@@ -34,9 +34,6 @@ p{margin:0 0 12px}
 <p class="muted">Opens the login browser on the server and shows it here. If {{.App}} is still signed in there, its session is refreshed and there is nothing else to do.</p>
 <form id="start" method="post" action="/signin/start">
 <input type="hidden" name="app" value="{{.App}}">
-<input type="text" name="username" value="tui" autocomplete="username" hidden>
-<label for="pw">this page's own password</label>
-<input type="password" id="pw" name="password" autocomplete="current-password" required>
 <p class="err" id="askerr" role="alert"></p>
 <button class="main" type="submit">open {{.App}}</button>
 <a href="/">back to the feed</a>
@@ -83,7 +80,7 @@ p{margin:0 0 12px}
       if (!res.ok) return res.text().then(function(m){ throw new Error(m.trim()); });
       return res.json();
     }).then(function(d){
-      token = d.token; remember(token); $('pw').value = ''; show('live'); poll();
+      token = d.token; remember(token); show('live'); poll();
     }).catch(function(err){
       btn.disabled = false; $('askerr').textContent = err.message || 'could not start';
     });

@@ -64,7 +64,7 @@ type signinRig struct {
 func newSigninRig(t *testing.T) *signinRig {
 	rig := &signinRig{t: t, view: &fakeView{}}
 	rig.s = &signins{
-		ctx: context.Background(), gate: newWebAuth("hunter2"),
+		ctx:   context.Background(),
 		login: func(app string) (core.Login, bool) { return core.Login{URL: "https://svc.example"}, app == "svc" },
 		open: func(_ context.Context, _ string, _, _ int, on func(signinFrame)) (signinView, error) {
 			on(signinFrame{JPEG: []byte("picture"), W: 390, H: 700, Host: "svc.example"})
@@ -99,8 +99,8 @@ func (rig *signinRig) do(r *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-func (rig *signinRig) start(password string) int {
-	r := signinRequest("POST", "/signin/start", url.Values{"app": {"svc"}, "password": {password}}.Encode())
+func (rig *signinRig) start() int {
+	r := signinRequest("POST", "/signin/start", url.Values{"app": {"svc"}}.Encode())
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := rig.do(r)
 	var out struct{ Token string }
@@ -127,7 +127,7 @@ func (rig *signinRig) until(state string) *httptest.ResponseRecorder {
 
 func TestSigninSavesOnlyASessionTheServiceTakes(t *testing.T) {
 	rig := newSigninRig(t)
-	if code := rig.start("hunter2"); code != 200 {
+	if code := rig.start(); code != 200 {
 		t.Fatalf("start = %d", code)
 	}
 	rig.until(signinLive)
@@ -160,7 +160,7 @@ func TestSigninSavesOnlyASessionTheServiceTakes(t *testing.T) {
 func TestSigninStillSignedInNeedsNothing(t *testing.T) {
 	rig := newSigninRig(t)
 	rig.view.signedIn("good")
-	rig.start("hunter2")
+	rig.start()
 	rec := rig.until(signinDone)
 	if len(rig.saved) != 1 {
 		t.Errorf("saved %v", rig.saved)
@@ -172,10 +172,7 @@ func TestSigninStillSignedInNeedsNothing(t *testing.T) {
 
 func TestSigninIsGuarded(t *testing.T) {
 	rig := newSigninRig(t)
-	if code := rig.start("wrong"); code != http.StatusUnauthorized || rig.s.run != nil {
-		t.Errorf("a wrong password = %d", code)
-	}
-	form := url.Values{"app": {"svc"}, "password": {"hunter2"}}.Encode()
+	form := url.Values{"app": {"svc"}}.Encode()
 	for name, change := range map[string]func(*http.Request){
 		"a tailnet peer over http": func(r *http.Request) {
 			r.RemoteAddr = "100.64.0.9:5000"
@@ -193,7 +190,7 @@ func TestSigninIsGuarded(t *testing.T) {
 		}
 	}
 
-	rig.start("hunter2")
+	rig.start()
 	first := rig.token
 	rig.until(signinLive)
 	for _, path := range []string{"/signin/frame?after=0", "/signin/input", "/signin/done"} {
@@ -202,7 +199,7 @@ func TestSigninIsGuarded(t *testing.T) {
 			t.Errorf("%s without the token = %d", path, rec.Code)
 		}
 	}
-	rig.start("hunter2")
+	rig.start()
 	if rig.token == first {
 		t.Fatal("a second start did not replace the first")
 	}
@@ -210,18 +207,13 @@ func TestSigninIsGuarded(t *testing.T) {
 	if rec := rig.do(signinRequest("GET", "/signin/frame?after=0", "")); rec.Code != http.StatusGone {
 		t.Errorf("the replaced session's token = %d", rec.Code)
 	}
-
 	rig.s.close()
-	rig.s.gate = nil
-	if code := rig.start("hunter2"); code != http.StatusForbidden {
-		t.Errorf("with no password set = %d", code)
-	}
 }
 
 func TestSigninClosesWhenIdle(t *testing.T) {
 	rig := newSigninRig(t)
 	rig.s.idle = 20 * time.Millisecond
-	rig.start("hunter2")
+	rig.start()
 	rig.until(signinClosed)
 	rig.s.close()
 	if !rig.view.closed {
