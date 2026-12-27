@@ -16,14 +16,17 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/genkio/tui/core"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	extensionast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	goldmarkhtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -1870,7 +1873,13 @@ func preview(s string, n int) string {
 	if len(r) <= n {
 		return linkify(s)
 	}
-	return linkify(string(r[:n])) + `…<button class="rest" type="button" title="show the rest">` + restLabel(countWords(string(r[n:]))) + `</button>`
+	// Half an id can still be an id, of some other film.
+	head := string(r[:n])
+	if at := imdbTailRe.FindStringIndex(head); at != nil && r[n] >= '0' && r[n] <= '9' {
+		head = head[:at[0]]
+		n = utf8.RuneCountInString(head)
+	}
+	return linkify(head) + `…<button class="rest" type="button" title="show the rest">` + restLabel(countWords(string(r[n:]))) + `</button>`
 }
 
 func restLabel(n int) string {
@@ -1927,11 +1936,69 @@ func redgifID(texts ...string) string {
 var cardMarkdown = func() goldmark.Markdown {
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.Table, extension.Linkify),
+		goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(imdbLinker{}, 100))),
 		goldmark.WithRendererOptions(goldmarkhtml.WithHardWraps()),
 	)
 	md.Renderer().AddOptions(renderer.WithNodeRenderers(util.Prioritized(cardHTMLRenderer{}, 100)))
 	return md
 }()
+
+// imdbRe is a title id as film posts give it: "IMDb: tt37118301".
+var (
+	imdbRe     = regexp.MustCompile(`tt[0-9]{7,8}`)
+	imdbTailRe = regexp.MustCompile(`tt[0-9]{7}$`)
+)
+
+// imdbIDs finds the ids standing on their own in s, not ones inside a longer
+// word, number or path.
+func imdbIDs(s []byte) [][]int {
+	joined := func(b byte) bool {
+		return b == '_' || b == '-' || b == '/' || b == '=' || b >= '0' && b <= '9' || b|0x20 >= 'a' && b|0x20 <= 'z'
+	}
+	var out [][]int
+	for _, at := range imdbRe.FindAllIndex(s, -1) {
+		if (at[0] == 0 || !joined(s[at[0]-1])) && (at[1] == len(s) || !joined(s[at[1]])) {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+// imdbLinker turns the ids in a card's text into links to their films. It works
+// on the parsed text, so one that is already part of a link or code is left be.
+type imdbLinker struct{}
+
+func (imdbLinker) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
+	src := reader.Source()
+	var found []*ast.Text
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		switch n := n.(type) {
+		case *ast.Link, *ast.AutoLink, *ast.Image, *ast.CodeSpan:
+			return ast.WalkSkipChildren, nil
+		case *ast.Text:
+			if entering && len(imdbIDs(n.Segment.Value(src))) > 0 {
+				found = append(found, n)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, n := range found {
+		seg, parent, from := n.Segment, n.Parent(), n.Segment.Start
+		for _, at := range imdbIDs(seg.Value(src)) {
+			id := text.NewSegment(seg.Start+at[0], seg.Start+at[1])
+			if id.Start > from {
+				parent.InsertBefore(parent, n, ast.NewTextSegment(text.NewSegment(from, id.Start)))
+			}
+			link := ast.NewLink()
+			link.Destination = []byte("https://www.imdb.com/title/" + string(id.Value(src)) + "/")
+			link.AppendChild(link, ast.NewTextSegment(id))
+			parent.InsertBefore(parent, n, link)
+			from = id.Stop
+		}
+		// The node itself stays as the tail, since it carries the line break.
+		n.Segment = text.NewSegment(from, seg.Stop)
+	}
+}
 
 type cardHTMLRenderer struct{}
 

@@ -2971,3 +2971,33 @@ func TestRenderCardWeiboMedia(t *testing.T) {
 		t.Errorf("Referer = %q", req.Header.Get("Referer"))
 	}
 }
+
+func TestLinkifyIMDbIDs(t *testing.T) {
+	link := func(id string) string {
+		return `<a class="link" href="https://www.imdb.com/title/` + id + `/" target="_blank" rel="noopener" title="https://www.imdb.com/title/` + id + `/">` + id + `</a>`
+	}
+	for in, want := range map[string]string{
+		"又名: 牛头怪\nIMDb: tt37118301\n片长":                          "<p>又名: 牛头怪<br>\nIMDb: " + link("tt37118301") + "<br>\n片长</p>\n",
+		"看tt0111161，tt0068646。":                                  "<p>看" + link("tt0111161") + "，" + link("tt0068646") + "。</p>\n",
+		"**tt0111161**":                                          "<p><strong>" + link("tt0111161") + "</strong></p>\n",
+		"`tt0111161`":                                            "<p><code>tt0111161</code></p>\n",
+		"att0111161 tt011116 tt011116199 tt0111161x a/tt0111161": "<p>att0111161 tt011116 tt011116199 tt0111161x a/tt0111161</p>\n",
+	} {
+		if got := linkify(in); got != want {
+			t.Errorf("%q\n got %s\nwant %s", in, got, want)
+		}
+	}
+	for _, in := range []string{"https://www.imdb.com/title/tt0111161/", "[film](https://a.example/tt0111161)", "[tt0111161](https://a.example/)"} {
+		if got := linkify(in); strings.Count(got, "<a ") != 1 {
+			t.Errorf("%q was linked twice: %s", in, got)
+		}
+	}
+	for n := 7; n <= 15; n++ {
+		if got := preview("IMDb: tt37118301 and more", n); strings.Contains(got, "<a ") || !strings.Contains(got, "IMDb:") {
+			t.Errorf("clipped at %d: %s", n, got)
+		}
+	}
+	if got := preview("IMDb: tt37118301 and more", 16); !strings.Contains(got, link("tt37118301")) {
+		t.Errorf("clipped after the id: %s", got)
+	}
+}
