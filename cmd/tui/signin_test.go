@@ -65,7 +65,7 @@ func newSigninRig(t *testing.T) *signinRig {
 	rig := &signinRig{t: t, view: &fakeView{}}
 	rig.s = &signins{
 		ctx: context.Background(), gate: newWebAuth("hunter2"),
-		logins: map[string]core.Login{"svc": {URL: "https://svc.example"}},
+		login: func(app string) (core.Login, bool) { return core.Login{URL: "https://svc.example"}, app == "svc" },
 		open: func(_ context.Context, _ string, _, _ int, on func(signinFrame)) (signinView, error) {
 			on(signinFrame{JPEG: []byte("picture"), W: 390, H: 700, Host: "svc.example"})
 			return rig.view, nil

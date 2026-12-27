@@ -1,6 +1,6 @@
 // Package custom runs custom plugins: one JavaScript file each, which fetches a
 // page and parses it into feed items, the way an RSSHub route does. They need
-// no login and no binary of their own, so a new source is a file dropped into
+// no binary of their own, so a new source is a file dropped into
 // the directory `tui serve --plugins` names rather than a plugin compiled in.
 //
 // A parser is CommonJS: it sets module.exports to an object with a fetch
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +34,19 @@ type Meta struct {
 	Label       string
 	Color       string
 	Description string
+	Login       *Login // nil for a site that needs none
 }
+
+// Login is where a parser's site is signed in to and which cookies are its
+// session. Those go with get to that domain and are never shown to the script.
+type Login struct {
+	URL    string // the page to sign in on
+	Domain string // whose cookies to keep, and to send them back to
+	Cookie string // the one a signed-in browser has
+}
+
+// ErrSignedOut is a fetch that needs signing in to, for the first time or again.
+var ErrSignedOut = errors.New("session is stale")
 
 const (
 	// A browser's, since the sites worth scraping this way tend to turn away
@@ -47,7 +60,7 @@ var client = &http.Client{Timeout: time.Minute}
 // Load evaluates a parser for its metadata. Nothing is fetched: fetch is only
 // looked up, which is also how a file that is not a parser at all is caught.
 func Load(path string) (Meta, error) {
-	r, exp, err := open(context.Background(), path)
+	r, exp, err := open(context.Background(), path, "")
 	if err != nil {
 		return Meta{}, err
 	}
@@ -58,14 +71,16 @@ func Load(path string) (Meta, error) {
 		Label:       r.str(exp.Get("label")),
 		Color:       r.str(exp.Get("color")),
 		Description: r.str(exp.Get("description")),
+		Login:       r.login,
 	}, nil
 }
 
 // Fetch runs a parser's fetch and returns its items with App unset, for the
 // caller to file under the plugin's name. A fetch declared async is waited on.
 // ctx bounds the whole run: its requests and the script's own loops alike.
-func Fetch(ctx context.Context, path string) ([]core.Wire, error) {
-	r, exp, err := open(ctx, path)
+// cookie is the session its login came to, blank without one.
+func Fetch(ctx context.Context, path, cookie string) ([]core.Wire, error) {
+	r, exp, err := open(ctx, path, cookie)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +97,9 @@ func Fetch(ctx context.Context, path string) ([]core.Wire, error) {
 		case goja.PromiseStateFulfilled:
 			v = p.Result()
 		case goja.PromiseStateRejected:
+			if r.signedOut != nil {
+				return nil, r.signedOut
+			}
 			return nil, fmt.Errorf("fetch: %s", p.Result())
 		default:
 			return nil, errors.New("fetch: promise never settled")
@@ -107,11 +125,14 @@ func Fetch(ctx context.Context, path string) ([]core.Wire, error) {
 }
 
 type runtime struct {
-	ctx context.Context
-	vm  *goja.Runtime
+	ctx       context.Context
+	vm        *goja.Runtime
+	login     *Login
+	cookie    string
+	signedOut error
 }
 
-func open(ctx context.Context, path string) (*runtime, *goja.Object, error) {
+func open(ctx context.Context, path, cookie string) (*runtime, *goja.Object, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -120,7 +141,7 @@ func open(ctx context.Context, path string) (*runtime, *goja.Object, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	r := &runtime{ctx: ctx, vm: goja.New()}
+	r := &runtime{ctx: ctx, vm: goja.New(), cookie: cookie}
 	r.vm.SetFieldNameMapper(goja.UncapFieldNameMapper())
 	// The engine checks for an interrupt between instructions, so a parser stuck
 	// in a loop is stopped by the same deadline as one stuck on a request.
@@ -133,6 +154,7 @@ func open(ctx context.Context, path string) (*runtime, *goja.Object, error) {
 	r.vm.Set("exports", exports)
 	r.vm.Set("get", r.get)
 	r.vm.Set("load", r.load)
+	r.vm.Set("signedOut", func() error { return r.signOut("the site says it is signed out") })
 	console := r.vm.NewObject()
 	console.Set("log", r.log)
 	r.vm.Set("console", console)
@@ -143,12 +165,38 @@ func open(ctx context.Context, path string) (*runtime, *goja.Object, error) {
 	if exp == nil || goja.IsUndefined(exp) || goja.IsNull(exp) {
 		return nil, nil, errors.New("module.exports is empty")
 	}
-	return r, exp.ToObject(r.vm), nil
+	obj := exp.ToObject(r.vm)
+	if v := obj.Get("login"); v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) {
+		l := v.ToObject(r.vm)
+		r.login = &Login{
+			URL:    r.str(l.Get("url")),
+			Domain: strings.TrimPrefix(strings.ToLower(r.str(l.Get("domain"))), "."),
+			Cookie: r.str(l.Get("cookie")),
+		}
+		if !strings.HasPrefix(r.login.URL, "https://") || !strings.Contains(r.login.Domain, ".") || r.login.Cookie == "" {
+			return nil, nil, errors.New("login needs an https url, a domain and a cookie")
+		}
+	}
+	return r, obj, nil
+}
+
+func (r *runtime) signOut(why string) error {
+	r.signedOut = fmt.Errorf("%w: %s", ErrSignedOut, why)
+	return r.signedOut
+}
+
+// covers reports whether this login's session belongs with a request to u.
+func (l *Login) covers(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	return u.Scheme == "https" && (host == l.Domain || strings.HasSuffix(host, "."+l.Domain))
 }
 
 // fail reports a script's error the way the chip's tooltip wants it: one line,
 // the deadline named as such rather than as an engine interrupt.
 func (r *runtime) fail(err error) error {
+	if r.signedOut != nil {
+		return r.signedOut
+	}
 	var intr *goja.InterruptedError
 	if errors.As(err, &intr) {
 		if cause, ok := intr.Value().(error); ok {
@@ -173,18 +221,24 @@ type getOpts struct {
 // get fetches url and returns its body as text. The encoding is read off the
 // response (header, BOM, <meta charset>) unless the parser names one, for the
 // sites that declare the wrong one or none at all.
-func (r *runtime) get(url string, opts goja.Value) (string, error) {
+func (r *runtime) get(link string, opts goja.Value) (string, error) {
 	var o getOpts
 	if opts != nil && !goja.IsUndefined(opts) && !goja.IsNull(opts) {
 		if err := r.vm.ExportTo(opts, &o); err != nil {
 			return "", fmt.Errorf("get: options: %w", err)
 		}
 	}
-	req, err := http.NewRequestWithContext(r.ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(r.ctx, http.MethodGet, link, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", userAgent)
+	if r.login != nil && r.login.covers(req.URL) {
+		if r.cookie == "" {
+			return "", r.signOut("not signed in yet")
+		}
+		req.Header.Set("Cookie", r.cookie)
+	}
 	for k, v := range o.Headers {
 		req.Header.Set(k, v)
 	}
@@ -194,7 +248,7 @@ func (r *runtime) get(url string, opts goja.Value) (string, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		return "", fmt.Errorf("GET %s: %s", url, res.Status)
+		return "", fmt.Errorf("GET %s: %s", link, res.Status)
 	}
 	body := io.LimitReader(res.Body, maxBody)
 	var rd io.Reader
@@ -259,23 +313,43 @@ func wireOf(m map[string]any) (core.Wire, error) {
 		Audio:  text(m["audio"]),
 		TS:     stamp(m["ts"]),
 	}
+	switch n := m["vidsecs"].(type) {
+	case int64:
+		w.VidSecs = int(n)
+	case float64:
+		w.VidSecs = int(n)
+	}
 	if w.ID == "" {
 		return core.Wire{}, errors.New("no id")
 	}
+	w.Body, w.Images = content(m, w.Body)
+	if q, ok := m["quote"].(map[string]any); ok {
+		w.Quote = &core.Quote{
+			Source: text(q["source"]), Author: text(q["author"]), URL: text(q["url"]),
+			Video: text(q["video"]), Poster: text(q["poster"]),
+		}
+		w.Quote.Text, w.Quote.Images = content(q, text(q["body"]))
+	}
+	return w, nil
+}
+
+// content is what an item or the post it quotes says and shows.
+func content(m map[string]any, body string) (string, []string) {
+	var images []string
 	if imgs, ok := m["images"].([]any); ok {
 		for _, x := range imgs {
 			if u := core.ImageURL(text(x)); u != "" {
-				w.Images = append(w.Images, u)
+				images = append(images, u)
 			}
 		}
 	}
 	if h := text(m["html"]); h != "" {
-		if w.Body == "" {
-			w.Body = core.HTMLToText(h)
+		if body == "" {
+			body = core.HTMLToText(h)
 		}
-		w.Images = append(w.Images, core.ImagesFromHTML(h)...)
+		images = append(images, core.ImagesFromHTML(h)...)
 	}
-	return w, nil
+	return body, images
 }
 
 func text(v any) string {

@@ -368,6 +368,8 @@ func keepSource(it core.Item, video, youtube, redgif string) string {
 			return "https://www.bilibili.com/video/" + bv
 		}
 		return ""
+	case strings.HasPrefix(video, clipPath+"?"):
+		return it.URL // the clip's own address is dead within the hour
 	case video != "":
 		return video
 	case youtube != "":

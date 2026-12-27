@@ -369,6 +369,7 @@ func runServer(root, addr string, dev, drain bool, every time.Duration) error {
 		mux.HandleFunc("/keep", keeps.handle)
 	}
 	mux.HandleFunc("/img", handleImage)
+	mux.HandleFunc(clipPath, handleClip)
 	mux.HandleFunc("/ytlen", ylen.handle)
 	mux.HandleFunc("/redgif", newRedgifLens().handle)
 	mux.HandleFunc(biliPath, newBiliLens().handle)
@@ -1306,6 +1307,18 @@ func handleDownload(w http.ResponseWriter, r *http.Request) {
 const imageUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
 	"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
 
+// imageReferer is the page a picture host has to think it is being asked from,
+// blank for a host that needs no such thing.
+func imageReferer(host string) string {
+	switch {
+	case strings.HasSuffix(host, ".doubanio.com"):
+		return "https://www.douban.com/"
+	case strings.HasSuffix(host, ".sinaimg.cn"):
+		return "https://m.weibo.cn/"
+	}
+	return ""
+}
+
 // handleImage fetches a picture the browser is not allowed to ask for itself.
 // doubanio answers only a request whose Referer is a douban page — a bare one
 // gets 418, this server's own origin gets 418 — and a page cannot forge a
@@ -1352,7 +1365,7 @@ func imageRequest(ctx context.Context, u *url.URL) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Referer", "https://www.douban.com/")
+	req.Header.Set("Referer", imageReferer(u.Host))
 	req.Header.Set("User-Agent", imageUA)
 	req.Header.Set("Accept", "image/avif,image/webp,image/*,*/*;q=0.8")
 	return req, nil
@@ -1362,10 +1375,58 @@ func imageRequest(ctx context.Context, u *url.URL) (*http.Request, error) {
 // open proxy.
 func parseImageURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Host, ".doubanio.com") {
-		return nil, errors.New("u must be an https://*.doubanio.com/... URL")
+	if err != nil || u.Scheme != "https" || imageReferer(u.Host) == "" {
+		return nil, errors.New("u must be an https://*.doubanio.com/... or https://*.sinaimg.cn/... URL")
 	}
 	return u, nil
+}
+
+// clipHost is weibo's video CDN, which like its picture one answers a browser
+// only from a weibo page.
+const (
+	clipHost = ".video.weibocdn.com"
+	clipPath = "/clip"
+)
+
+// handleClip streams a weibo clip through the server, with Range passed through
+// so the player can seek. The address is good for an hour; a fetch renews it for
+// as long as the post is among the account's newest.
+func handleClip(w http.ResponseWriter, r *http.Request) {
+	u, err := url.Parse(r.URL.Query().Get("u"))
+	if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Host, clipHost) {
+		http.Error(w, "u must be an https://*"+clipHost+"/... URL", http.StatusBadRequest)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req.Header.Set("Referer", "https://m.weibo.cn/")
+	req.Header.Set("User-Agent", imageUA)
+	if rng := r.Header.Get("Range"); rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, "fetch video: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		http.Error(w, "video source: "+resp.Status, http.StatusBadGateway)
+		return
+	}
+	for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	if r.URL.Query().Get("dl") == "1" {
+		w.Header().Set("Content-Disposition", `attachment; filename="weibo.mp4"`)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
 }
 
 // parseVideoURL admits only x's video CDN, so /dl can't be used as an open proxy.

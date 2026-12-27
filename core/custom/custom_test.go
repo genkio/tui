@@ -2,8 +2,10 @@ package custom
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,7 +91,7 @@ func TestFetchParsesAShiftJISPage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := sjisServer(t, tc.declare)
-			ws, err := Fetch(context.Background(), parser(t, threadSrc(srv.URL, tc.opts)))
+			ws, err := Fetch(context.Background(), parser(t, threadSrc(srv.URL, tc.opts)), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +150,7 @@ func TestFetchShapes(t *testing.T) {
 		{"exports assigned field by field", `exports.fetch = () => [{ id: "b", ts: 0 }]`, "b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ws, err := Fetch(context.Background(), parser(t, tc.src))
+			ws, err := Fetch(context.Background(), parser(t, tc.src), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,7 +164,7 @@ func TestFetchShapes(t *testing.T) {
 // id is what read state hangs on, so an item without one is a broken parser,
 // not an item to file under a blank key.
 func TestFetchRefusesAnItemWithoutAnID(t *testing.T) {
-	_, err := Fetch(context.Background(), parser(t, `module.exports = { fetch() { return [{ id: "a" }, { title: "t" }] } }`))
+	_, err := Fetch(context.Background(), parser(t, `module.exports = { fetch() { return [{ id: "a" }, { title: "t" }] } }`), "")
 	if err == nil || !strings.Contains(err.Error(), "item 1") {
 		t.Fatalf("err = %v, want it to name item 1", err)
 	}
@@ -173,14 +175,14 @@ func TestFetchRefusesAnItemWithoutAnID(t *testing.T) {
 func TestGetThrowsOnAnErrorStatus(t *testing.T) {
 	srv := sjisServer(t, true)
 	caught := `module.exports = { fetch() { try { get("` + srv.URL + `/gone") } catch (e) { return [{ id: e.message }] } } }`
-	ws, err := Fetch(context.Background(), parser(t, caught))
+	ws, err := Fetch(context.Background(), parser(t, caught), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(ws) != 1 || !strings.Contains(ws[0].ID, "404") {
 		t.Fatalf("got %+v, want the 404 caught", ws)
 	}
-	_, err = Fetch(context.Background(), parser(t, `module.exports = { fetch() { return get("`+srv.URL+`/gone") } }`))
+	_, err = Fetch(context.Background(), parser(t, `module.exports = { fetch() { return get("`+srv.URL+`/gone") } }`), "")
 	if err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("err = %v, want the 404", err)
 	}
@@ -192,7 +194,7 @@ func TestFetchStopsARunawayParser(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := Fetch(ctx, parser(t, `module.exports = { fetch() { for (;;) {} } }`))
+	_, err := Fetch(ctx, parser(t, `module.exports = { fetch() { for (;;) {} } }`), "")
 	if err != context.DeadlineExceeded {
 		t.Fatalf("err = %v, want the deadline", err)
 	}
@@ -219,7 +221,7 @@ func TestSelection(t *testing.T) {
     { id: "missing", title: String($("p").html()) + " " + $("p").text() + "|" + String(li.attr("nope")) },
   ];
 } }`
-	ws, err := Fetch(context.Background(), parser(t, src))
+	ws, err := Fetch(context.Background(), parser(t, src), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,5 +236,47 @@ func TestSelection(t *testing.T) {
 		if w.Title != want[w.ID] {
 			t.Errorf("%s = %q, want %q", w.ID, w.Title, want[w.ID])
 		}
+	}
+}
+
+// The session goes to the site it is of over https and nowhere else, and a
+// script that finds it refused ends as a stale login rather than a broken parser.
+func TestLogin(t *testing.T) {
+	const login = `module.exports = { login: { url: "https://a.example/in", domain: "a.example", cookie: "SUB" }, fetch() { `
+	m, err := Load(parser(t, login+`return [] } }`))
+	if err != nil || m.Login == nil || *m.Login != (Login{URL: "https://a.example/in", Domain: "a.example", Cookie: "SUB"}) {
+		t.Fatalf("login = %+v, %v", m.Login, err)
+	}
+	for to, want := range map[string]bool{
+		"https://a.example/x": true, "https://m.A.example/x": true, "http://a.example/x": false,
+		"https://b.example/x": false, "https://nota.example/x": false, "https://a.example.evil.example/": false,
+	} {
+		u, _ := url.Parse(to)
+		if got := m.Login.covers(u); got != want {
+			t.Errorf("%s gets the session: %v, want %v", to, got, want)
+		}
+	}
+	for name, src := range map[string]string{
+		"nothing saved":  login + `return get("https://a.example/x") } }`,
+		"refused":        login + `signedOut() } }`,
+		"refused, async": strings.Replace(login, "fetch()", "async fetch()", 1) + `signedOut() } }`,
+	} {
+		if _, err := Fetch(context.Background(), parser(t, src), ""); !errors.Is(err, ErrSignedOut) {
+			t.Errorf("%s: err = %v, want a stale session", name, err)
+		}
+	}
+	if _, err := Load(parser(t, `module.exports = { login: { url: "http://a.example" }, fetch() {} }`)); err == nil {
+		t.Error("half a login loaded")
+	}
+}
+
+func TestFetchTakesAQuote(t *testing.T) {
+	ws, err := Fetch(context.Background(), parser(t, `module.exports = { fetch() { return [{ id: "1", vidsecs: 12, quote: { source: "s", html: "a<br>b<img src='https://i.example/q.jpg'>" } }] } }`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := ws[0].Quote
+	if q == nil || q.Source != "s" || q.Text != "a\nb" || len(q.Images) != 1 || ws[0].VidSecs != 12 {
+		t.Errorf("got %+v quoting %+v", ws[0], q)
 	}
 }

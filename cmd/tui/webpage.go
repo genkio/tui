@@ -549,19 +549,27 @@ func cardImages(urls []string) []string {
 	return out
 }
 
-// proxied routes an image via /img when its host will not serve the page
-// directly. doubanio wants a Referer naming a douban page, which no page here
-// can produce, so the server fetches those on the browser's behalf. Everything
-// else is loaded straight from its source.
+// proxied routes a picture via /img, or a clip via /clip, when its host will not
+// serve the page directly. Such a host wants a Referer naming a page of its own
+// service, which no page here can produce, so the server fetches those on the
+// browser's behalf. Everything else is loaded straight from its source.
 func proxied(u string) string {
-	if !strings.Contains(u, ".doubanio.com/") {
+	at, err := url.Parse(u)
+	switch {
+	case err != nil || at.Scheme != "https":
 		return u
+	case imageReferer(at.Host) != "":
+		return "/img?u=" + url.QueryEscape(u)
+	case strings.HasSuffix(at.Host, clipHost):
+		return clipPath + "?u=" + url.QueryEscape(u)
 	}
-	return "/img?u=" + url.QueryEscape(u)
+	return u
 }
 
 // quoteData is the embedded post drawn inside a card: x's quote box.
 type quoteData struct {
+	KeepSrc     string
+	Keep        string
 	Source      string
 	Author      string // blank when it duplicates Source
 	PreviewBody template.HTML
@@ -1098,8 +1106,8 @@ func buildCard(it core.Item, starred bool, cl clips) cardData {
 		Title:  title,
 		URL:    originalPostURL(it),
 		AppURL: doubanAppURL(it.App, it.URL),
-		Video:  it.Video,
-		Poster: it.Poster,
+		Video:  proxied(it.Video),
+		Poster: proxied(it.Poster),
 		VidLen: vidLen(it.VidSecs),
 		Audio:  it.Audio,
 		Images: cardImages(it.Images),
@@ -1133,6 +1141,11 @@ func buildCard(it core.Item, starred bool, cl clips) cardData {
 		c.KeepTitle = keepTitle(it.Title, it.Body)
 	}
 	if c.Quote != nil && c.Quote.Video != "" && it.Quote != nil {
+		c.Quote.Keep = keepURL(it.App, it.ID+"-quote", c.Quote.Video)
+		c.Quote.KeepSrc = c.Quote.Video
+		if strings.HasPrefix(c.Quote.Video, clipPath+"?") {
+			c.Quote.KeepSrc = it.Quote.URL
+		}
 		c.Quote.KeepName = keepName(it.App + "-" + it.ID + "-quote")
 		c.Quote.KeepTitle = keepTitle(it.Quote.Text, it.Title, it.Body)
 	}
@@ -1206,7 +1219,7 @@ func keepURL(app, id, video string) string {
 	switch {
 	case video == "":
 		return ""
-	case strings.HasPrefix(video, biliPath+"?"):
+	case strings.HasPrefix(video, biliPath+"?"), strings.HasPrefix(video, clipPath+"?"):
 		return video + "&dl=1"
 	default:
 		return "/dl?n=" + app + "-" + id + ".mp4&u=" + url.QueryEscape(video)
@@ -1820,8 +1833,8 @@ func buildQuote(q core.Quote, clip int) *quoteData {
 		Source: q.Source,
 		Author: author,
 		URL:    q.URL,
-		Video:  q.Video,
-		Poster: q.Poster,
+		Video:  proxied(q.Video),
+		Poster: proxied(q.Poster),
 		VidLen: vidLen(q.VidSecs),
 		Images: cardImages(q.Images),
 	}

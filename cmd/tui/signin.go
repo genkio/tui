@@ -56,7 +56,7 @@ type signins struct {
 	ctx  context.Context
 	gate *webAuth
 
-	logins map[string]core.Login
+	login  func(app string) (core.Login, bool)
 	open   func(ctx context.Context, loginURL string, w, h int, on func(signinFrame)) (signinView, error)
 	try    func(ctx context.Context, app string, vars map[string]string) error
 	save   func(vars map[string]string) error
@@ -71,7 +71,7 @@ type signins struct {
 
 func newSignins(ctx context.Context, root string, gate *webAuth, saved func()) *signins {
 	return &signins{
-		ctx: ctx, gate: gate, logins: pluginLogins, open: openLoginView,
+		ctx: ctx, gate: gate, login: loginOf, open: openLoginView,
 		try: func(ctx context.Context, app string, vars map[string]string) error {
 			return tryLogin(ctx, root, app, vars)
 		},
@@ -89,6 +89,11 @@ func signinApps() []string {
 	for app := range pluginLogins {
 		out = append(out, app)
 	}
+	for _, app := range customs.scan() {
+		if _, ok := loginOf(app); ok {
+			out = append(out, app)
+		}
+	}
 	slices.Sort(out)
 	return out
 }
@@ -98,6 +103,10 @@ func signinApps() []string {
 func tryLogin(ctx context.Context, root, app string, vars map[string]string) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
+	if p, ok := customs.lookup(app); ok {
+		_, _, err := fetchCustom(ctx, p, vars[cookieVar(app)], 1, time.Now())
+		return err
+	}
 	cmd := exec.CommandContext(ctx, self(), app, "--json", "--max", "1")
 	cmd.Env = appEnv(filepath.Join(root, "plugins", app))
 	for k, v := range vars {
@@ -203,7 +212,7 @@ func (s *signins) close() {
 func (s *signins) drive(ctx context.Context, r *signinRun, w, h int) {
 	defer close(r.ended)
 	defer r.cancel()
-	login := s.logins[r.app]
+	login, _ := s.login(r.app)
 	view, err := s.open(ctx, login.URL, w, h, r.draw)
 	if err != nil {
 		logf("sign in to %s: %v", r.app, err)
@@ -349,7 +358,7 @@ func (s *signins) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app := r.FormValue("app")
-	if _, ok := s.logins[app]; !ok {
+	if _, ok := s.login(app); !ok {
 		http.Error(w, "no such service to sign in to", http.StatusBadRequest)
 		return
 	}
@@ -432,7 +441,7 @@ var signinTmpl = template.Must(template.New("signin").Parse(signinSrc))
 
 func (s *signins) page(w http.ResponseWriter, r *http.Request) {
 	app := r.URL.Query().Get("app")
-	if _, ok := s.logins[app]; !ok {
+	if _, ok := s.login(app); !ok {
 		http.NotFound(w, r)
 		return
 	}

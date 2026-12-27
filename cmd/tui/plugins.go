@@ -40,6 +40,25 @@ var pluginLogins = map[string]core.Login{
 	"bilibili":  bilibili.Login,
 }
 
+// loginOf is how a source's plugin is signed in to, if it can be.
+func loginOf(app string) (core.Login, bool) {
+	if l, ok := pluginLogins[app]; ok {
+		return l, true
+	}
+	if p, ok := customs.lookup(app); ok {
+		return p.login()
+	}
+	return core.Login{}, false
+}
+
+// authCommand is what follows `tui` to sign in to a plugin from a terminal.
+func authCommand(plugin string) string {
+	if _, ok := customs.lookup(plugin); ok {
+		return "custom --auth " + plugin
+	}
+	return plugin + " --auth"
+}
+
 // runPluginIfRequested runs a plugin and exits when the first argument names
 // one, so this binary doubles as every app. The subcommand is dropped from
 // os.Args first so the plugin's own flag parser sees only its flags.

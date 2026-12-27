@@ -514,7 +514,7 @@ sends to a browser.
 
 A custom plugin is a source that is one JavaScript file instead of a plugin
 compiled into `tui`: it fetches a page and parses it into items, the way an
-RSSHub route does. It needs no login. The server reads them from `plugins/` in
+RSSHub route does. The server reads them from `plugins/` in
 the sync directory (`~/.config/tui/plugins` without one), so `--sync-dir
 ~/Dropbox/tui` loads `~/Dropbox/tui/plugins/*.js`. The file name is the source
 name: `forum.js` becomes a `forum` chip, swept, cached, counted, sifted,
@@ -556,6 +556,23 @@ module.exports = {
 };
 ```
 
+A site that shows nothing to a signed-out browser takes a `login`:
+
+```js
+  login: {
+    url: "https://forum.example.com/login",  // the page to sign in on
+    domain: "example.com",                   // whose cookies to keep
+    cookie: "session",                       // the one only a session has
+  },
+```
+
+The source is then listed under **sign in again** in the settings (see **Signing
+in again from the web UI**), and `tui custom --auth forum` does the same from a
+terminal. The session is kept in the env file as `CUSTOM_FORUM_COOKIE` and goes
+with every `get` to that domain over https, and nowhere else. The script never
+sees it. It says the session has run out by calling `signedOut()`, which ends the
+fetch and puts the sign-in link in the warning.
+
 What the script can call:
 
 - `get(url, { encoding, headers })` fetches a page as text. The encoding comes
@@ -564,11 +581,15 @@ What the script can call:
   `closest`, `children`, `parent`, `next`, `prev`, `first`, `last`, `eq`, `is`,
   `hasClass`, `text`, `html`, `attr`, `length`, `toArray`, `each` and `map`
   (which returns a plain array and drops `null` items).
+- `signedOut()` ends the fetch and asks for a new login.
 - `console.log(...)` writes to the server log.
 
 Item fields match `--json`: `id`, `title`, `body` or `html` (flattened to text,
 with its images put on the card), `url`, `author`, `source`, `ts`, `images`,
-`video`, `poster`, `audio`, `type`. A fetch keeps the newest 300. The script has
+`video`, `vidsecs`, `poster`, `audio`, `type`, and `quote` for a post inside the
+post (`source`, `author`, `url`, `video`, `poster`, `images`, `body` or `html`).
+Pictures and clips from weibo load through the server, since its hosts turn away
+a browser that is not on a weibo page. A fetch keeps the newest 300. The script has
 no filesystem or process access, and the fetch's time limit also stops a
 runaway loop.
 

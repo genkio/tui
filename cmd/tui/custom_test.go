@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -133,5 +134,35 @@ func TestCustomMarksNeedNoSubprocess(t *testing.T) {
 		if err := mark(context.Background(), app, []string{"1"}); err != nil {
 			t.Errorf("%s: %v", app, err)
 		}
+	}
+}
+
+func TestCustomPluginWithALogin(t *testing.T) {
+	dir := pluginsDir(t)
+	writePlugin(t, dir, "my-forum.js", `module.exports = { login: { url: "https://a.example/in", domain: "a.example", cookie: "SUB" }, fetch() { signedOut() } }`)
+	writePlugin(t, dir, "open.js", `module.exports = { fetch() { return [] } }`)
+	was := webGate
+	webGate = newWebAuth("hunter2")
+	t.Cleanup(func() { webGate = was })
+
+	apps := signinApps()
+	if !slices.Contains(apps, "my-forum") || slices.Contains(apps, "open") || !slices.Contains(apps, "reddit") {
+		t.Errorf("offers to sign in to %v", apps)
+	}
+	if l, ok := loginOf("my-forum"); !ok || l.URL != "https://a.example/in" {
+		t.Errorf("login = %+v, %v", l, ok)
+	}
+	if got := cookieVar("my-forum"); got != "CUSTOM_MY_FORUM_COOKIE" {
+		t.Errorf("kept as %s", got)
+	}
+	if got := authCommand("my-forum"); got != "custom --auth my-forum" {
+		t.Errorf("auth command = %s", got)
+	}
+	_, stale, err := subprocessFetch(t.TempDir())(context.Background(), "my-forum", 2, time.Now())
+	if !stale || err == nil || !strings.HasPrefix(err.Error(), "my-forum session is stale") {
+		t.Errorf("err = %v, stale = %v", err, stale)
+	}
+	if err := tryLogin(context.Background(), t.TempDir(), "my-forum", map[string]string{cookieVar("my-forum"): "SUB=x"}); err == nil {
+		t.Error("a session the site refused was taken")
 	}
 }

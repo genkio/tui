@@ -75,7 +75,8 @@ type markFunc func(ctx context.Context, app string, ids []string) error
 func subprocessFetch(root string) fetchFunc {
 	return func(ctx context.Context, app string, max int, now time.Time) ([]core.Item, bool, error) {
 		if p, ok := customs.lookup(app); ok {
-			return fetchCustom(ctx, p, max, now)
+			core.LoadUserEnv()
+			return fetchCustom(ctx, p, os.Getenv(cookieVar(app)), max, now)
 		}
 		return fetchApp(ctx, root, app, max, now)
 	}

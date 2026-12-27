@@ -1194,7 +1194,7 @@ func TestRenderCardQuoteVideo(t *testing.T) {
 	if !strings.Contains(out, `class="speed"`) || !strings.Contains(out, `class="rot"`) {
 		t.Errorf("expected the video controls for a quote-only video: %s", out)
 	}
-	if !strings.Contains(out, `href="/dl?n=x-3-quote.mp4&u=https%3a%2f%2fvideo.twimg.com`) {
+	if !strings.Contains(out, `href="/dl?n=x-3-quote.mp4&amp;u=https%3A%2F%2Fvideo.twimg.com`) {
 		t.Errorf("expected a /dl link for the quoted video: %s", out)
 	}
 	if !strings.Contains(out, "<span>keep</span>") {
@@ -2938,5 +2938,36 @@ func TestQuickRowKeepsTheFewOnTop(t *testing.T) {
 	}
 	if !strings.Contains(page[strings.Index(page, `id="filtersdlg"`):], `data-key="video"`) {
 		t.Error("the dialog should still hold the quick chips")
+	}
+}
+
+func TestRenderCardWeiboMedia(t *testing.T) {
+	const clip = "https://f.video.weibocdn.com/o0/a.mp4?label=mp4_hd&Expires=1"
+	it := core.Item{App: "weibo", ID: "1", Title: "t", URL: "https://m.weibo.cn/detail/1", Video: clip,
+		Poster: "https://wx3.sinaimg.cn/orj480/p.jpg", Images: []string{"https://wx2.sinaimg.cn/mw2000/a.jpg"}}
+	out := renderCard(t, it)
+	for _, want := range []string{"/clip?u=https%3A%2F%2Ff.video.weibocdn.com", "/img?u=https%3A%2F%2Fwx3.sinaimg.cn", "/img?u=https%3A%2F%2Fwx2.sinaimg.cn"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the card has no %s", want)
+		}
+	}
+	if strings.Contains(out, `="https://wx`) || strings.Contains(out, `="https://f.video`) || strings.Contains(out, "/dl?") {
+		t.Errorf("the browser is sent to weibo's own hosts, or /dl to a clip it refuses: %s", out)
+	}
+	it.Quote = &core.Quote{Source: "q", URL: "https://m.weibo.cn/detail/2", Video: clip}
+	if c := buildCard(it, false, clips{}); c.KeepSrc != it.URL || c.Quote.KeepSrc != it.Quote.URL || !strings.HasSuffix(c.Quote.Keep, "&dl=1") {
+		t.Errorf("kept from %q, quote from %q via %q", c.KeepSrc, c.Quote.KeepSrc, c.Quote.Keep)
+	}
+	for _, bad := range []string{"http://f.video.weibocdn.com/a", "https://evil.example/a", "https://f.video.weibocdn.com.evil.example/a", ""} {
+		rec := httptest.NewRecorder()
+		handleClip(rec, httptest.NewRequest("GET", "/clip?u="+url.QueryEscape(bad), nil))
+		if rec.Code != 400 {
+			t.Errorf("%q = %d, want it refused", bad, rec.Code)
+		}
+	}
+	if u, err := parseImageURL("https://wx2.sinaimg.cn/a.jpg"); err != nil {
+		t.Error(err)
+	} else if req, _ := imageRequest(context.Background(), u); !strings.Contains(req.Header.Get("Referer"), "weibo") {
+		t.Errorf("Referer = %q", req.Header.Get("Referer"))
 	}
 }

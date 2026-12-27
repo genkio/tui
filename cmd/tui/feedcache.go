@@ -731,7 +731,7 @@ func (c *feedCache) trouble(apps []string) (failed []string, warn string, capped
 			// The login to redo is the plugin's, not the source's: For You has no
 			// session of its own to re-run anything for.
 			plugin, _ := pluginOf(a)
-			warn = trimJoin(warn, appSaying(a)+" session is stale — re-run `tui "+plugin+" --auth`.")
+			warn = trimJoin(warn, appSaying(a)+" session is stale — re-run `tui "+authCommand(plugin)+"`.")
 		}
 	}
 	return failed, warn, capped

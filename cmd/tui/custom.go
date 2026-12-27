@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -18,7 +20,7 @@ import (
 )
 
 // A custom plugin is a parser file in core.PluginsDir() rather than a plugin
-// compiled into this binary: no login, no subprocess, no read state of its own
+// compiled into this binary: no subprocess, no read state of its own
 // upstream. The file's name is the source's name (forum.js is "forum"), and
 // it is swept, cached, counted and marked like any other source from there on.
 //
@@ -103,6 +105,28 @@ func (c *customRegistry) lookup(name string) (customPlugin, bool) {
 	return p, ok
 }
 
+// cookieVar is where a custom plugin's session is kept in the env file.
+func cookieVar(name string) string {
+	return "CUSTOM_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_COOKIE"
+}
+
+// login is how this plugin's site is signed in to, if it says it has to be.
+func (p customPlugin) login() (core.Login, bool) {
+	l := p.meta.Login
+	if l == nil {
+		return core.Login{}, false
+	}
+	return core.Login{
+		URL: l.URL,
+		Capture: func(s *core.Session) (map[string]string, error) {
+			if s.Cookie(l.Cookie, l.Domain) == "" {
+				return nil, fmt.Errorf("could not read a %s session (%s cookie); were you fully logged in?", p.name, l.Cookie)
+			}
+			return map[string]string{cookieVar(p.name): s.CookieHeader(l.Domain)}, nil
+		},
+	}, true
+}
+
 // customNameProblem says why a file name cannot be a source, or "" when it
 // can. The name goes into URLs and feed keys, and taking a built-in's would
 // file one service's posts under another.
@@ -119,10 +143,13 @@ func customNameProblem(name string) string {
 // fetchCustom runs a custom plugin's parser. max is applied here, newest kept:
 // a parser hands over whatever its page holds, and a whole thread is a
 // thousand posts.
-func fetchCustom(ctx context.Context, p customPlugin, max int, now time.Time) ([]core.Item, bool, error) {
+func fetchCustom(ctx context.Context, p customPlugin, cookie string, max int, now time.Time) ([]core.Item, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, sweepAppTimeout)
 	defer cancel()
-	ws, err := custom.Fetch(ctx, p.path)
+	ws, err := custom.Fetch(ctx, p.path, cookie)
+	if errors.Is(err, custom.ErrSignedOut) {
+		return nil, true, fmt.Errorf("%s %w", p.name, err)
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("%s", firstLine(err.Error()))
 	}
@@ -144,8 +171,9 @@ func fetchCustom(ctx context.Context, p customPlugin, max int, now time.Time) ([
 func runCustomCommand(args []string) error {
 	flags := flag.NewFlagSet("tui custom", flag.ContinueOnError)
 	syncDir := flags.String("sync-dir", os.Getenv("TUI_SYNC_DIR"), "directory whose plugins/ holds the parser, when it is named rather than given as a path")
+	auth := flags.Bool("auth", false, "log in to the parser's site via a browser and save the session, for one that declares a login")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "usage: tui custom [--sync-dir DIR] <name | file.js>")
+		fmt.Fprintln(flags.Output(), "usage: tui custom [--sync-dir DIR] [--auth] <name | file.js>")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -162,13 +190,27 @@ func runCustomCommand(args []string) error {
 	if !strings.HasSuffix(path, ".js") {
 		path = filepath.Join(core.PluginsDir(), path+".js")
 	}
+	name := strings.TrimSuffix(filepath.Base(path), ".js")
+	if *auth {
+		meta, err := custom.Load(path)
+		if err != nil {
+			return err
+		}
+		l, ok := customPlugin{name: name, meta: meta}.login()
+		if !ok {
+			return fmt.Errorf("%s declares no login", name)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		return core.RunAuth(ctx, l)
+	}
+	core.LoadUserEnv()
 	ctx, cancel := context.WithTimeout(context.Background(), sweepAppTimeout)
 	defer cancel()
-	ws, err := custom.Fetch(ctx, path)
+	ws, err := custom.Fetch(ctx, path, os.Getenv(cookieVar(name)))
 	if err != nil {
 		return err
 	}
-	name := strings.TrimSuffix(filepath.Base(path), ".js")
 	for i := range ws {
 		ws[i].App = name
 	}

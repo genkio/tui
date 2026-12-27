@@ -81,7 +81,7 @@ func newWebAuth(password string) *webAuth {
 		key:    mac.Sum(nil),
 		digest: sha256.Sum256([]byte(password)),
 		public: map[string]bool{"/manifest.webmanifest": true, "/sw.js": true},
-		media:  map[string]bool{"/img": true, "/dl": true, "/ytlen": true, "/redgif": true, biliPath: true},
+		media:  map[string]bool{"/img": true, clipPath: true, "/dl": true, "/ytlen": true, "/redgif": true, biliPath: true},
 	}
 	for path := range iconSizes {
 		a.public[path] = true
